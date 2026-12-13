@@ -327,3 +327,35 @@ test("removing or moving a connection releases its site only when no other conne
   await h.api.handle({ type: "removeConnection", id: "local" });
   assert.deepEqual(h.removedOrigins, ["http://127.0.0.1:3773/*", "https://moved.test/*"]);
 });
+
+test("MCP connections keep read-only tokens private and surface incomplete linked coverage", async () => {
+  const storage = {}, calls = [];
+  const chrome = {
+    storage: { local: { async setAccessLevel() {}, async get() { return storage; }, async set(update) { Object.assign(storage, update); } } },
+    runtime: { connectNative() {
+      let receive;
+      return { onMessage: { addListener(fn) { receive = fn; } }, onDisconnect: { addListener() {} }, disconnect() {},
+        postMessage(message) {
+          calls.push(message);
+          if (message.action === "lookup") {
+            for (const environmentId of ["env", "other"]) receive({ thread: { id: "thread", environmentId, title: "Task", pullRequests: [link] } });
+          }
+          receive({ done: true, environmentId: "env", label: "Server", partial: true, token: "private", expiresIn: 90 });
+        } };
+    } },
+  };
+  const api = create({ chrome });
+  const saved = await api.handle({ type: "saveConfig", config: { endpoint: "https://example.test/mcp", linked: true } });
+  assert.equal(saved.ok, true);
+  assert.equal(JSON.stringify(saved).includes("private"), false);
+  assert.equal(storage.t3Connections[0].token, "private");
+  const result = await api.handle({ type: "lookup", repository: "owner/repo", number: 42 });
+  assert.deepEqual(result.threads.map(t => t.environmentId), ["env", "other"]);
+  assert.equal(result.lookupWarnings.length, 2);
+  assert.equal(JSON.stringify(result).includes("private"), false);
+  assert.equal(calls[1].repository, undefined);
+  const batch = await api.handle({ type: "batchLookup", queries: [{ repository: "owner/repo", number: 42 }] });
+  assert.equal(batch.matches["owner/repo#42"].length, 2);
+  assert.equal(batch.lookupWarnings.length, 2);
+  assert.equal((await api.handle({ type: "status" })).ok, true);
+});

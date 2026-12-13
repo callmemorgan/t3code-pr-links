@@ -55,7 +55,7 @@ function render() {
     if (thread.workspace) card.append(T3Ui.element(document, "p", "branch", `${thread.workspaceType === "worktree" ? "Worktree" : "Workspace"}: ${thread.workspace}`));
     const prs = T3Ui.pullRequestLinks(document, thread);
     if (prs) card.append(prs);
-    card.append(T3Ui.checkoutControl(document, thread));
+    if (!thread.mcp) card.append(T3Ui.checkoutControl(document, thread));
     container.append(card);
   }
   if (!threads.length && result.ok) container.append(T3Ui.element(document, "p", "", all.length
