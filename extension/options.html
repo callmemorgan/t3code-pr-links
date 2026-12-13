@@ -3,10 +3,15 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Connect to T3 Code</title><link rel="stylesheet" href="threads.css"><link rel="stylesheet" href="options.css"></head>
 <body><main>
   <header><span class="mark" aria-hidden="true">T3</span><div><h1>Connect to T3 Code</h1><p>Choose the endpoint where your T3 Code server is running.</p></div></header>
-  <p class="hint">Keep T3 Code open. In T3’s <strong>Settings → Connections → Authorized clients</strong>, create a pairing code with permission to read threads, then paste it below.</p>
+  <p id="direct-instructions" class="hint">Keep T3 Code open. In T3’s <strong>Settings → Connections → Authorized clients</strong>, create a pairing code with permission to read threads, then paste it below.</p>
   <form id="settings-form">
-    <label for="endpoint">Endpoint URI</label><input id="endpoint" type="url" required maxlength="2048" value="http://127.0.0.1:3773" placeholder="http://127.0.0.1:3773" aria-describedby="endpoint-hint" disabled>
-    <p id="endpoint-hint" class="hint">Use your preferred local or remote T3 server address. The desktop app usually starts on port 3773; use the port shown in T3 if it differs. Use HTTPS for remote servers.</p>
+    <label for="endpoint">Endpoint URI or MCP URL</label><input id="endpoint" type="url" required maxlength="2048" value="http://127.0.0.1:3773" placeholder="http://127.0.0.1:3773" aria-describedby="endpoint-hint" disabled>
+    <p id="endpoint-hint" class="hint">Use your preferred local or remote T3 server address. The desktop app usually starts on port 3773; use the port shown in T3 if it differs. Use HTTPS for remote servers. Paste a URL ending in /mcp for active PR links through the optional MCP helper.</p>
+    <div id="mcp-options" hidden>
+      <p class="hint">MCP finds explicit PR links on active threads only. For archived threads and branch checks, use the direct server address. Install the optional macOS or Linux helper with <code>python3 scripts/install_mcp.py</code> from the extension repository. Approve read-only access in the browser.</p>
+      <label><input type="checkbox" id="linked"> Include machines linked in T3</label>
+      <label id="renew-label" hidden><input type="checkbox" id="renew"> Sign in again</label>
+    </div>
     <label for="pairing-code">Pairing code</label><input id="pairing-code" type="password" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="pairing-hint" disabled>
     <p id="pairing-hint" class="hint">The extension requests read-only thread access. A fresh code is required for a new endpoint or to renew an expired connection.</p>
     <label for="name">Display name <span class="hint">(optional)</span></label><input id="name" maxlength="200" placeholder="This computer" disabled>
@@ -17,6 +22,6 @@
   <section aria-labelledby="saved-title"><h2 id="saved-title">Saved connections</h2><div id="computers"></div>
     <button id="test" type="button" disabled>Check saved connections</button><div id="connections"></div>
   </section>
-  <p class="hint">Chrome will ask for access to the endpoint you choose. Your access token stays in this Chrome profile. Removing a connection forgets that token; you can also revoke the client in T3’s settings.</p>
+  <p class="hint">Chrome will ask for site access for direct connections or native messaging for MCP. Tokens are saved in this Chrome profile and passed to the local helper for MCP requests. Removing a connection forgets that token; you can also revoke the client in T3’s settings.</p>
 </main><script src="common.js"></script><script src="ui.js"></script><script src="api.js"></script><script src="options.js"></script></body>
 </html>
