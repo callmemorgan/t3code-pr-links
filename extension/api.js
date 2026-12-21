@@ -202,7 +202,7 @@
               (row.environmentId === connection.environmentId || connection.linked)) {
             threads.push({ id: row.id, environmentId: row.environmentId, title: String(row.title || "Untitled thread").slice(0, 300),
               computer: row.environmentId === connection.environmentId ? connection.name : connection.name + " / " + String(row.label || row.environmentId).slice(0, 200),
-              updatedAt: row.updatedAt, pullRequests: threadLinks(row), mcp: true, archived: false, subagent: false });
+              updatedAt: row.updatedAt, pullRequests: threadLinks(row), mcp: true, archived: false, subagent: row.subagent === true });
             return;
           }
           clearTimeout(timer);
@@ -402,6 +402,15 @@
       }
       return { threads: sort([...matches.values()]).map(publicThread), lookupWarnings: [...new Set(warnings)] };
     }
+    function uniqueThreads(threads) {
+      const records = new Map();
+      for (const thread of threads) {
+        const key = threadKey(thread);
+        // A linked machine can also be paired directly. Keep its workspace and filter name.
+        if (!thread.mcp || !records.has(key)) records.set(key, thread);
+      }
+      return [...records.values()];
+    }
     async function aggregate(input) {
       const saved = await connections();
       if (!saved.length) throw setupError();
@@ -417,7 +426,7 @@
         result.matches = {};
         const records = new Map(input.queries.map(query => {
           const key = `${query.repository}#${query.number}`;
-          return [key, sort([...new Map(results.flatMap(item => item.result?.matches[key] || []).map(thread => [threadKey(thread), thread])).values()])];
+          return [key, sort(uniqueThreads(results.flatMap(item => item.result?.matches[key] || [])))];
         }));
         // Fill every PR's other threads before any sub-agents, so hidden sub-agents cannot use up the shared limit.
         let remaining = MAX_RESULTS;
@@ -431,7 +440,7 @@
         }
         if ([...records].some(([key, threads]) => threads.length > result.matches[key].length)) result.truncated = true;
       } else {
-        const records = [...new Map(results.flatMap(item => item.result?.threads || []).map(thread => [threadKey(thread), thread])).values()];
+        const records = uniqueThreads(results.flatMap(item => item.result?.threads || []));
         result.threads = sort(records).slice(0, MAX_RESULTS);
         result.truncated = records.length > MAX_RESULTS;
       }

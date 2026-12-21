@@ -9,10 +9,10 @@ const link = { host: "github.com", repository: "Owner/Repo", number: 42, source:
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const refs = (name, current = true) => ({ isRepo: true, hasPrimaryRemote: true, nextCursor: null, totalCount: 1,
   refs: [{ name, current, isDefault: !current, worktreePath: null }] });
-function harness({ saved = [connection], active = [], archived = [], projects = [project], allowed = true, http, rpc, socketFailure = false } = {}) {
+function harness({ runtime, saved = [connection], active = [], archived = [], projects = [project], allowed = true, http, rpc, socketFailure = false } = {}) {
   const data = { t3Connections: structuredClone(saved) };
   const requests = [], frames = [], sockets = [], accessLevels = [], removedOrigins = [];
-  const chrome = { storage: { local: {
+  const chrome = { runtime, storage: { local: {
     async setAccessLevel(value) { accessLevels.push(value); },
     async get(key) { return { [key]: data[key] }; },
     async set(value) { Object.assign(data, structuredClone(value)); },
@@ -338,7 +338,7 @@ test("MCP connections keep read-only tokens private and surface incomplete linke
         postMessage(message) {
           calls.push(message);
           if (message.action === "lookup") {
-            for (const environmentId of ["env", "other"]) receive({ thread: { id: "thread", environmentId, title: "Task", pullRequests: [link] } });
+            for (const environmentId of ["env", "other"]) receive({ thread: { id: "thread", environmentId, subagent: environmentId === "other", title: "Task", pullRequests: [link] } });
           }
           receive({ done: true, environmentId: "env", label: "Server", partial: true, token: "private", expiresIn: 90 });
         } };
@@ -351,6 +351,7 @@ test("MCP connections keep read-only tokens private and surface incomplete linke
   assert.equal(storage.t3Connections[0].token, "private");
   const result = await api.handle({ type: "lookup", repository: "owner/repo", number: 42 });
   assert.deepEqual(result.threads.map(t => t.environmentId), ["env", "other"]);
+  assert.deepEqual(result.threads.map(t => t.subagent), [false, true]);
   assert.equal(result.lookupWarnings.length, 2);
   assert.equal(JSON.stringify(result).includes("private"), false);
   assert.equal(calls[1].repository, undefined);
@@ -358,4 +359,29 @@ test("MCP connections keep read-only tokens private and surface incomplete linke
   assert.equal(batch.matches["owner/repo#42"].length, 2);
   assert.equal(batch.lookupWarnings.length, 2);
   assert.equal((await api.handle({ type: "status" })).ok, true);
+});
+
+test("direct metadata wins over linked MCP duplicates in either order for single and batch queries", async () => {
+  const mcp = { ...connection, id: "remote", name: "Remote", endpoint: "https://remote.test/mcp", environmentId: "remote", linked: true };
+  const runtime = { connectNative() {
+    let receive;
+    return { onMessage: { addListener(fn) { receive = fn; } }, onDisconnect: { addListener() {} }, disconnect() {},
+      postMessage() {
+        receive({ thread: { id: "shared", environmentId: "env", title: "Via MCP", pullRequests: [link] } });
+        receive({ done: true, environmentId: "remote" });
+      } };
+  } };
+  const query = { repository: "owner/repo", number: 42 };
+  for (const saved of [[connection, mcp], [mcp, connection]]) {
+    const { api } = harness({ runtime, saved, active: [thread("shared", { pullRequests: [link] })] });
+    const single = await api.handle({ type: "lookup", ...query });
+    const batch = await api.handle({ type: "batchLookup", queries: [query] });
+    for (const rows of [single.threads, batch.matches["owner/repo#42"]]) {
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].computer, connection.name);
+      assert.equal(rows[0].workspace, "/repo");
+      assert.equal(rows[0].branch, "feature/work");
+      assert.equal(rows[0].project, "Project");
+    }
+  }
 });

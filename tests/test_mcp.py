@@ -56,11 +56,11 @@ class MCPTests(unittest.TestCase):
                 elif name == "t3_environment_links":
                     value = {"links": [{"environmentId": "work", "label": "Work"}]}
                 elif name == "t3_thread_list":
-                    test.assertFalse(args["includeSubagents"])
+                    test.assertTrue(args["includeSubagents"])
                     test.assertTrue(args["allProjects"])
                     value = {"threads": [], "nextCursor": None}
                     if "cursor" not in args:
-                        value = {"threads": [{"threadId": "one", "title": "PR", "updatedAt": "today",
+                        value = {"threads": [{"threadId": "one", "relationshipToParent": "subagent", "title": "PR", "updatedAt": "today",
                                               "pullRequests": [], "pullRequestCount": 2}], "nextCursor": 1}
                 elif name == "list_thread_pull_requests":
                     second = "cursor" in args
@@ -124,7 +124,28 @@ class MCPTests(unittest.TestCase):
                 data = data[4+size:]
             self.assertEqual(messages.pop(), {"done": True, "label": "Home", "environmentId": "home"})
             self.assertEqual([m["thread"]["environmentId"] for m in messages], ["home", "work"])
+            self.assertTrue(messages[0]["thread"]["subagent"])
             self.assertEqual([p["number"] for p in messages[0]["thread"]["pullRequests"]], [1, 2])
             sys.argv.append("--uninstall")
             install_mcp.main()
             self.assertFalse(path.exists())
+
+    def test_failed_pr_expansion_keeps_preview_and_continues_across_pages(self):
+        def call(name, **args):
+            if name == "t3_environment_read":
+                return {"environmentId": "home", "label": "Home"}
+            if name == "list_thread_pull_requests":
+                raise ValueError("thread disappeared")
+            row = {"title": "Task", "updatedAt": "today", "pullRequests": [{"number": 42}]}
+            if "cursor" in args:
+                return {"threads": [dict(row, threadId="next-page")], "nextCursor": None}
+            return {"threads": [dict(row, threadId="failed", pullRequestCount=2),
+                                dict(row, threadId="next-row")], "nextCursor": 2}
+
+        with patch.object(host.Session, "call", side_effect=call), \
+                patch.object(host, "send") as send:
+            host.run(dict(endpoint=self.endpoint, action="lookup", token="test-token", environmentId="home"))
+        messages = [c.args[0] for c in send.call_args_list]
+        self.assertTrue(messages.pop()["partial"])
+        self.assertEqual([m["thread"]["id"] for m in messages], ["failed", "next-row", "next-page"])
+        self.assertEqual(messages[0]["thread"]["pullRequests"][0]["number"], 42)

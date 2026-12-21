@@ -143,22 +143,27 @@ def send(message):
 
 
 def threads(session, environment, target, label=None):
-    for row in session.pages("t3_thread_list", "threads", allProjects=True, includeSubagents=False,
+    complete = True
+    for row in session.pages("t3_thread_list", "threads", allProjects=True, includeSubagents=True,
                              limit=100, **target):
-        if row.get("relationshipToParent") == "subagent":
-            continue
         links = row.get("pullRequests")
         if links is None:
             links = [row["linkedPullRequest"]] if row.get("linkedPullRequest") else []
         # The list preview omits closed PRs and truncates large stacks.
         if (row.get("pullRequestCount") or 0) > len(links):
-            links = list(session.pages("list_thread_pull_requests", "pullRequests",
-                                       threadId=row["threadId"], **target))
+            try:
+                links = list(session.pages("list_thread_pull_requests", "pullRequests",
+                                           threadId=row["threadId"], **target))
+            except Exception:
+                # Keep the preview if the thread disappears or a later PR page fails.
+                complete = False
         if links:
             send({"thread": {"id": row["threadId"], "environmentId": environment, "label": label,
+                             "subagent": row.get("relationshipToParent") == "subagent",
                              "title": row["title"][:300], "updatedAt": row["updatedAt"],
                              "pullRequests": [{k: pr.get(k) for k in ("host", "repository", "number", "url", "source")}
                                               for pr in links]}})
+    return complete
 
 
 def run(message):
@@ -182,7 +187,8 @@ def run(message):
     response.update(environmentId=local, label=identity["label"])
     if action == "lookup":
         try:
-            threads(session, local, {})
+            if not threads(session, local, {}):
+                response["partial"] = True
         except Exception:
             response["partial"] = True
         if message.get("linked"):
@@ -190,7 +196,8 @@ def run(message):
                 for peer in session.call("t3_environment_links")["links"]:
                     try:
                         remote = peer["environmentId"]
-                        threads(session, remote, {"environmentId": remote}, peer["label"])
+                        if not threads(session, remote, {"environmentId": remote}, peer["label"]):
+                            response["partial"] = True
                     except Exception:
                         response["partial"] = True
             except Exception:
