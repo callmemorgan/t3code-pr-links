@@ -40,6 +40,20 @@ function branchShortcut(document, { text, repository, branch, href }) {
   assert.equal(link.hasAttribute("aria-label"), false);
 }
 
+test("unpaired popup offers one desktop action with no false connection or empty-result state", async t => {
+  const { dom, requests } = popup(t, {
+    pr: { repository: "owner/repo", number: 42 }, head: { repository: "fork/repo", branch: "other" },
+    result: { ok: true, linksOnly: true, environments: [] },
+  });
+  await tick();
+  const document = dom.window.document;
+  assert.equal(document.getElementById("connection").dataset.state, "ready");
+  assert.equal(document.querySelector("#open-pr a").href, "t3code://new?pr=owner%2Frepo%2F42");
+  for (const id of ["empty", "preview-options", "browse", "context-branch"]) assert.equal(document.getElementById(id).hidden, true);
+  assert.equal(document.getElementById("connect-link").href, "chrome-extension://test-id/options.html#pair");
+  assert.equal(requests.length, 1);
+});
+
 test("popup displays current PR matches and refreshes that page without a second database scan", async t => {
   const { dom, requests } = popup(t, {
     pr: { repository: "owner/repo", number: 42 }, head: { repository: "fork/repo", branch: "Feature/foo" },

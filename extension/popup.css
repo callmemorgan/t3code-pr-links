@@ -12,7 +12,12 @@ a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visib
 #connection { margin-bottom: 14px; }
 #status { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; }
 #status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: light-dark(#a49aa9, #71677b); flex-shrink: 0; }
-#connection[data-state="connected"] #status::before { background: #289363; }
+#connection[data-state="connected"] #status::before, #connection[data-state="ready"] #status::before { background: #289363; }
+#connection[data-state="ready"] #details { font-size: 12px; margin-top: 6px; }
+#connect-link { margin: 0 0 12px; padding: 0; border: 0; font-size: 11px; }
+#open-pr a { display: block; padding: 8px; margin-top: 10px; color: #fff; background: #6838d9; text-align: center; font-weight: 600; border-radius: 6px; }
+#open-pr a:hover { background: #5929c3; text-decoration: none; }
+#threads:empty { display: none; }
 #connection[data-state="attention"] #status::before { background: #bb7b13; }
 #details { margin: 3px 0 0 12px; font-size: 10px; overflow-wrap: anywhere; color: light-dark(#77717f, #a199aa); }
 #context { padding: 12px; margin-bottom: 12px; border: 1px solid light-dark(#e8e3ed, #38313f); border-radius: 9px; background: light-dark(#fbfafc, #201c26); }

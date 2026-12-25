@@ -54,12 +54,32 @@ test("endpoint normalization supports custom ports, IPv6 and proxy paths while r
   for (const value of ["localhost:3773", "file:///tmp/data", "javascript:alert(1)", "http://user:secret@localhost", "http://localhost/?token=secret", "https://host/#secret", "http://127.0.0.1:3773/?", "http://127.0.0.1:3773/#"]) assert.throws(() => normalizeEndpoint(value));
 });
 
-test("empty settings return an explicit setup state without contacting a server", async () => {
+test("unpaired installs open PRs without connecting or claiming to have searched", async () => {
   const h = harness({ saved: [] });
-  const result = await h.api.handle({ type: "status" });
-  assert.equal(result.needsSetup, true);
+  for (const type of ["status", "lookup", "batchLookup", "repositoryLookup", "branchLookup"]) {
+    assert.deepEqual(await h.api.handle({ type }), { ok: true, linksOnly: true, paused: false, environments: [] });
+  }
   assert.equal(h.requests.length, 0);
+  assert.equal(h.sockets.length, 0);
   assert.deepEqual(h.accessLevels, [{ accessLevel: "TRUSTED_CONTEXTS" }]);
+});
+
+test("pausing all previews preserves pairings, blocks lookups and resets after the last removal", async () => {
+  const h = harness({ active: [thread("work", { pullRequests: [link] })] });
+  const query = { type: "lookup", repository: "owner/repo", number: 42 };
+  assert.equal((await h.api.handle({ type: "setPreviewsPaused", paused: true })).ok, true);
+  assert.equal((await h.api.handle({ type: "getConfig" })).config.paused, true);
+  for (const request of [query, { type: "status" }, { type: "checkoutLookup", environmentId: "env", threadId: "work" }]) {
+    assert.deepEqual(await h.api.handle(request), { ok: true, linksOnly: true, paused: true, environments: [] });
+  }
+  assert.equal(h.requests.length, 0);
+  assert.deepEqual(h.data.t3Connections, [connection]);
+  assert.deepEqual(h.removedOrigins, []);
+  await h.api.handle({ type: "setPreviewsPaused", paused: false });
+  assert.equal((await h.api.handle(query)).threads[0].id, "work");
+  await h.api.handle({ type: "setPreviewsPaused", paused: true });
+  await h.api.handle({ type: "removeConnection", id: connection.id });
+  assert.equal((await h.api.handle({ type: "getConfig" })).config.paused, false);
 });
 
 test("pairing requests only read scope, stores the access token and never exposes credentials in settings", async () => {

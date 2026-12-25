@@ -23,10 +23,12 @@ function threadsPage(query = {}) {
 document.getElementById("lookup-link").href = threadsPage();
 
 // Returns the status-line count: PRs with shown threads on lists, otherwise shown threads.
-function showContext(context) {
-  document.getElementById("context").hidden = !context;
+function showContext(context, linksOnly) {
+  document.getElementById("context").hidden = !context || (linksOnly && !context.pr);
   const container = document.getElementById("threads");
   container.replaceChildren();
+  const opener = document.getElementById("open-pr");
+  opener.replaceChildren();
   if (!context) return;
   const title = document.getElementById("context-title");
   const repository = context.pr?.repository || context.branch?.repository || context.repository;
@@ -37,7 +39,7 @@ function showContext(context) {
   title.rel = "noopener";
   // Offer any known source branch, even when the lookup found no branch match.
   const branch = context.branch || context.head;
-  document.getElementById("context-branch").hidden = !branch;
+  document.getElementById("context-branch").hidden = !branch || linksOnly;
   if (branch) {
     const link = document.getElementById("context-branch-link");
     link.textContent = `${branch.repository !== repository ? `${branch.repository} · ` : ""}${branch.branch}`;
@@ -45,6 +47,7 @@ function showContext(context) {
     link.title = `Find T3 threads for branch ${branch.branch} in ${branch.repository}`;
   }
   document.getElementById("browse").href = threadsPage(repository ? { repository } : {});
+  document.getElementById("browse").hidden = linksOnly;
   const allThreads = context.list ? (context.pullRequests || []).flatMap(pr => pr.threads) : context.result?.threads || [];
   let shown = 0;
   if (context.list) {
@@ -70,28 +73,45 @@ function showContext(context) {
       if (row) container.append(row);
     }
   }
-  document.getElementById("empty").hidden = shown > 0 || !context.result?.ok;
+  if (context.pr) opener.append(T3Ui.openPullRequest(document, context.pr));
+  document.getElementById("empty").hidden = linksOnly || shown > 0 || !context.result?.ok;
   document.getElementById("empty").textContent = allThreads.length && !shown
     ? "Matching threads are hidden by your display filters." : "No matching T3 threads on the computers checked.";
   return shown;
 }
 
+let generation = 0;
 async function check(force = false) {
+  const requestGeneration = ++generation;
   const button = document.getElementById("retry");
   const status = document.getElementById("status");
   const details = document.getElementById("details");
   const connection = document.getElementById("connection");
   button.disabled = true;
   connection.dataset.state = "checking";
-  status.textContent = "Checking connections…";
+  status.textContent = "Checking this tab…";
   details.textContent = "";
   details.title = "";
   try {
     await T3Settings.ready;
     const context = await currentPage(force);
-    const shown = showContext(context);
     const response = context?.result || await chrome.runtime.sendMessage({ type: "status" });
-    document.getElementById("connect-link").hidden = response?.ok === true;
+    if (requestGeneration !== generation) return;
+    const linksOnly = response?.linksOnly === true;
+    const shown = showContext(context, linksOnly);
+    const connect = document.getElementById("connect-link");
+    connect.hidden = !linksOnly && response?.ok === true;
+    connect.textContent = response?.paused ? "Manage paused previews →" : linksOnly ? "Set up optional thread previews →" : "Check preview connections →";
+    connect.href = chrome.runtime.getURL(linksOnly && !response.paused ? "options.html#pair" : "options.html");
+    document.getElementById("preview-options").hidden = linksOnly;
+    if (linksOnly) {
+      connection.dataset.state = "ready";
+      status.textContent = "Open PRs with the T3 Code desktop app";
+      details.textContent = context?.pr ? "T3 looks for a linked thread on your connected computers. It asks before checkout."
+        : context?.list && T3Settings.get().listBadges ? "Use Open in T3 beside a pull request, or open its GitHub page."
+        : "Visit a GitHub pull request and click Open in T3 Code. Reload tabs opened before installation.";
+      return;
+    }
     if (!response?.ok) {
       const errors = response?.environments?.filter(environment => !environment.ok)
         .map(environment => `${environment.name}: ${environment.error}`).join("; ");
@@ -110,10 +130,11 @@ async function check(force = false) {
     if (unavailable.length) details.textContent = unavailable.map(environment => `${environment.name}: ${environment.error || "unavailable"}`).join("; ");
     if (warnings.length) { status.textContent = "Lookup was incomplete"; details.textContent += ` · ${warnings.join(" ")}`; }
   } catch (error) {
+    if (requestGeneration !== generation) return;
     connection.dataset.state = "attention";
     status.textContent = "Connection needs attention";
     details.textContent = error.message;
-  } finally { button.disabled = false; }
+  } finally { if (requestGeneration === generation) button.disabled = false; }
 }
 
 function updateFilters(environments = []) {
@@ -142,5 +163,6 @@ for (const key of ["includeArchived", "includeBranch", "includeSubagents", "list
   });
 }
 void T3Settings.ready.then(() => updateFilters());
+T3Settings.onConnectionsChanged(() => void check(true));
 document.getElementById("retry").addEventListener("click", () => void check(true));
 void check();

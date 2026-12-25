@@ -2,6 +2,7 @@
   const defaults = Object.freeze({ includeArchived: true, includeBranch: true, includeSubagents: false, listBadges: true, liveBranches: true, computer: "all", sort: "active" });
   let values = { ...defaults };
   const listeners = new Set();
+  const connectionListeners = new Set();
 
   function normalize(input = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) input = {};
@@ -34,6 +35,11 @@
   });
   storage?.onChanged?.addListener((changes, area) => {
     if (area === "local" && changes.preferences) apply(changes.preferences.newValue);
+    // Extension pages stay open across edits in Settings. tabs.sendMessage
+    // only reaches content scripts, so these pages observe storage directly.
+    if (!contentScript && area === "local" && (changes.t3Connections || changes.t3PreviewsPaused)) {
+      for (const listener of connectionListeners) listener();
+    }
   });
 
   // Send and merge only the changed keys, so a context holding stale values
@@ -88,5 +94,6 @@
   }
 
   root.T3Settings = { defaults, ready, get: () => ({ ...values }), filter, sort, update,
+    onConnectionsChanged(listener) { connectionListeners.add(listener); return () => connectionListeners.delete(listener); },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
 })(globalThis);

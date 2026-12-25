@@ -6,6 +6,15 @@
     return node;
   }
 
+  function openPullRequest(document, pr, compact = false) {
+    const link = element(document, "a", "t3code-pr-open", compact ? "Open in T3 ↗" : "Open in T3 Code ↗");
+    const href = T3Pr.pullRequestUrl(pr);
+    if (href) link.href = href;
+    link.setAttribute("aria-label", `Open ${pr.repository} #${pr.number} in T3 Code`);
+    link.title = "T3 Code looks for a linked thread on your connected computers and asks before checking out a PR.";
+    return link;
+  }
+
   function matchLabel(thread) {
     return thread.matchType === "repository" ? "Repository thread" : thread.matchType === "checkout" ? "Workspace match" : thread.matchType === "branch" ? "Branch match" : "PR linked";
   }
@@ -120,5 +129,5 @@
     return container.childNodes.length ? container : null;
   }
 
-  root.T3Ui = { element, threadRow, matchLabel, matchExplanation, copyButton, pullRequestLinks, checkoutControl };
+  root.T3Ui = { element, openPullRequest, threadRow, matchLabel, matchExplanation, copyButton, pullRequestLinks, checkoutControl };
 })(globalThis);

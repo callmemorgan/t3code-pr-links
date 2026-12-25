@@ -1,5 +1,14 @@
 h2 { font-size: 19px; margin: 28px 0 8px; }
 h3 { margin: 0; font-size: 16px; }
+main { max-width: 660px; }
+.intro, #pair { border: 1px solid light-dark(#ded5e8, #44394e); padding: 18px 22px; border-radius: 10px; background: light-dark(white, #211c29); }
+.intro h2 { margin: 0; }
+#pair { margin-top: 20px; }
+#pair summary { cursor: pointer; font-weight: 600; color: light-dark(#6633bc, #c4a7fa); }
+#status { margin-top: 12px; }
+#status:empty { display: none; }
+#test { background: transparent; border: 1px solid light-dark(#d5ccdf, #4a4054); color: inherit; }
+#test:disabled { cursor: default; }
 #settings-form > label:not(:first-child) { margin-top: 18px; }
 .computer { border: 1px solid light-dark(#ded5e8, #44394e); border-radius: 8px; padding: 18px; margin: 15px 0; }
 .computer button, #cancel-edit { background: transparent; border: 1px solid light-dark(#d5ccdf, #4a4054); color: inherit; }

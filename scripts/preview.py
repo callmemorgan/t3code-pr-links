@@ -27,6 +27,8 @@ MOCK = r'''
   const environments = [{name:"This computer",ok:true},{name:"Mac Mini",ok:true}];
   let config = {connections:[{id:"sample",name:"Mac Mini",endpoint:"https://mini.example.test",environmentId:"example-env",expiresAt:"2026-11-13T00:00:00Z"}]};
   const params = new URL(location.href).searchParams;
+  if (params.get("unpaired") === "1") config.connections = [];
+  const linksOnly = {ok:true,linksOnly:true,environments:[]};
   const limited = params.get("limited") === "1";
   const response = {ok:true,threads,environments,...(limited ? {truncated:true,lookupWarnings:["Some matching threads were omitted because the result limit was reached."]} : {})};
   const match = (kind, thread = threads[0]) => ({...response,threads:[{...thread,matchType:kind}]});
@@ -34,9 +36,11 @@ MOCK = r'''
     runtime:{getURL:path=>new URL(path,location.href).href,getManifest:()=>({version:PREVIEW_VERSION}),async sendMessage(message){
       if(message.type==="getConfig") return {ok:true,config};
       if(message.type==="saveConfig") {const connection={...message.config,id:message.config.id||"sample-new",environmentId:"example-env",name:message.config.name||"This computer",expiresAt:"2026-11-13T00:00:00Z"};delete connection.pairingCode;config.connections=[...config.connections.filter(item=>item.id!==connection.id),connection];return {ok:true,connection};}
-      if(message.type==="removeConnection") {config.connections=config.connections.filter(item=>item.id!==message.id);return {ok:true};}
+      if(message.type==="removeConnection") {config.connections=config.connections.filter(item=>item.id!==message.id);if(!config.connections.length) config.paused=false;return {ok:true};}
+      if(message.type==="setPreviewsPaused") {config.paused=message.paused;return {ok:true};}
       if(message.type==="getPreferences") return {ok:true,preferences};
       if(message.type==="updatePreferences") {preferences=message.patch;return {ok:true,preferences};}
+      if(!config.connections.length || config.paused) return {...linksOnly,paused:config.paused};
       if(message.type==="checkoutLookup") return {ok:true,threads:[{id:message.threadId,environmentId:message.environmentId,checkout:{state:"branch",branch:threads[0].branch,matchesRecorded:true}}]};
       if(message.type==="status") return {ok:true,threadCount:3,environments};
       if(message.type==="lookup") return match("linked");
@@ -45,6 +49,7 @@ MOCK = r'''
     }},
     permissions:{async request(){return true;}},
     tabs:{async query(){return [{id:1}];},async sendMessage(){
+      if(!config.connections.length) return {pr:samplePr,result:linksOnly};
       if(params.get("branch")==="1") return {branch:sampleHead,result:match("branch")};
       if(params.get("fork")==="1") return {pr:samplePr,head:forkHead,result:match("branch",forkThread)};
       return {pr:samplePr,head:sampleHead,result:match("linked")};

@@ -8,13 +8,16 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function background(config = { connections: [] }) {
   let handler;
   let onInstalled;
+  let onChanged;
+  const notifications = [];
   let opened = 0;
   const calls = [];
   const badges = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8"), {
     URL, T3Pr, fetch() {}, WebSocket() {}, T3Api: { create() { return { storageReady: Promise.resolve(), async handle(request) { calls.push(request); return { ok: true, config }; } }; } },
     T3Settings: { ready: Promise.resolve(), get: () => ({ includeArchived: true }), async update() {} },
-    importScripts() {}, chrome: { storage: { onChanged: { addListener() {} } }, action: {
+    importScripts() {}, chrome: { storage: { onChanged: { addListener(fn) { onChanged = fn; } } },
+    tabs: { async query() { return [{ id: 12 }]; }, async sendMessage(id, data) { notifications.push({ id, ...data }); } }, action: {
       async setBadgeText(data) { badges.push(data); }, async setBadgeBackgroundColor() {}, async setTitle() {},
     }, runtime: {
       id: "test-id", getURL: p => `chrome-extension://test-id/${p}`,
@@ -22,18 +25,33 @@ function background(config = { connections: [] }) {
       async openOptionsPage() { opened++; },
     } },
   });
-  return { handler, calls, badges, onInstalled: () => onInstalled(), opened: () => opened };
+  return { handler, calls, badges, onInstalled: () => onInstalled?.(), opened: () => opened, onChanged, notifications };
 }
 
-test("install/update opens connection setup only when no endpoints are saved", async () => {
+test("install and update leave the user on their current tab with no pairing wizard", async () => {
   const empty = background();
   empty.onInstalled();
   await tick();
-  assert.equal(empty.opened(), 1);
+  assert.equal(empty.opened(), 0);
   const configured = background({ connections: [{ id: "local" }] });
   configured.onInstalled();
   await tick();
   assert.equal(configured.opened(), 0);
+});
+
+test("only settings can pause previews, and tabs receive no credentials when settings change", async () => {
+  const { handler, calls, onChanged, notifications } = background();
+  const options = { id: "test-id", url: "chrome-extension://test-id/options.html" };
+  const message = { type: "setPreviewsPaused", paused: true };
+  assert.equal(handler(message, { ...options, url: "https://github.com/a/b/pull/12" }, () => {}), false);
+  assert.equal(handler(message, { ...options, url: "chrome-extension://test-id/popup.html" }, () => {}), false);
+  assert.equal(handler({ ...message, paused: "true" }, options, () => {}), false);
+  assert.equal(handler(message, options, () => {}), true);
+  onChanged({ t3Connections: { newValue: [{ token: "secret" }] } }, "local");
+  onChanged({ t3PreviewsPaused: { newValue: true } }, "local");
+  await tick();
+  assert.deepEqual({ ...calls[0] }, message);
+  assert.deepEqual(notifications, Array(2).fill({ id: 12, type: "connectionsChanged" }));
 });
 
 test("GitHub content scripts can read display preferences but cannot access endpoint credentials", async () => {
