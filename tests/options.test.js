@@ -15,7 +15,44 @@ function options(t, sendMessage, permissionsRequest = async () => true) {
 }
 function submit(dom) { dom.window.document.getElementById("settings-form").dispatchEvent(new dom.window.Event("submit", { cancelable: true })); }
 
-test("first setup requests only the selected endpoint and clears the pairing code on success", async t => {
+test("opening settings requires no setup or permission, and pairing is tucked away", async t => {
+  const calls = [];
+  const dom = options(t, async message => {
+    calls.push(message.type);
+    return { ok: true, config: { connections: [] } };
+  }, async () => { calls.push("permission"); });
+  await tick();
+  const document = dom.window.document;
+  assert.deepEqual(calls, ["getConfig"]);
+  assert.equal(document.getElementById("saved").hidden, true);
+  assert.equal(document.getElementById("pair").open, false);
+  assert.match(document.querySelector(".intro").textContent, /Open PRs without pairing/);
+});
+
+test("existing users can pause and resume all previews without deleting or re-pairing", async t => {
+  let paused = false;
+  const calls = [];
+  const dom = options(t, async message => {
+    calls.push(message.type);
+    if (message.type === "setPreviewsPaused") paused = message.paused;
+    return { ok: true, config: { paused, connections: [connection] } };
+  });
+  await tick();
+  const document = dom.window.document;
+  const pause = document.getElementById("pause");
+  pause.click();
+  await tick();
+  assert.equal(pause.textContent, "Resume previews");
+  assert.equal(document.getElementById("test").disabled, true);
+  assert.match(document.getElementById("computers").textContent, /My T3/);
+  pause.click();
+  await tick();
+  assert.equal(pause.textContent, "Pause previews");
+  assert.equal(document.getElementById("test").disabled, false);
+  assert.deepEqual(calls, ["getConfig", "setPreviewsPaused", "getConfig", "setPreviewsPaused", "getConfig"]);
+});
+
+test("optional setup requests only the selected endpoint and clears the pairing code on success", async t => {
   const messages = [], grants = [];
   let saved = [];
   const dom = options(t, async message => {

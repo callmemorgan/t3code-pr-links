@@ -1,18 +1,15 @@
 importScripts("common.js", "api.js", "settings.js");
 
 const api = T3Api.create({ chrome, fetch, WebSocket });
-chrome.runtime.onInstalled.addListener(() => {
-  void api.handle({ type: "getConfig" }).then(result => {
-    if (result.ok && !result.config.connections.length) return chrome.runtime.openOptionsPage();
-  }).catch(() => {});
-});
 
-// Restricted local storage protects pairing tokens. Content scripts use these
-// messages for display preferences instead of gaining access to that storage.
+// Never send connection records to tabs. Only invalidate stale previews.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.preferences) return;
+  if (area !== "local") return;
+  const message = changes.preferences ? { type: "preferencesChanged", preferences: changes.preferences.newValue }
+    : changes.t3Connections || changes.t3PreviewsPaused ? { type: "connectionsChanged" } : null;
+  if (!message) return;
   void chrome.tabs.query({}).then(tabs => Promise.all(tabs.map(tab =>
-    chrome.tabs.sendMessage(tab.id, { type: "preferencesChanged", preferences: changes.preferences.newValue }).catch(() => {})))).catch(() => {});
+    chrome.tabs.sendMessage(tab.id, message).catch(() => {})))).catch(() => {});
 });
 
 // Settings (open_in_tab) and the thread browser run in tabs, so Chrome sets
@@ -60,6 +57,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let request;
   if (message?.type === "status" && isExtensionPage(sender)) {
     request = { type: "status" };
+  } else if (message?.type === "setPreviewsPaused" && isExtensionPage(sender, "options.html") && typeof message.paused === "boolean") {
+    request = { type: "setPreviewsPaused", paused: message.paused };
   } else if (["getConfig", "saveConfig", "removeConnection"].includes(message?.type) && isExtensionPage(sender, "options.html")) {
     request = message.type === "getConfig" ? { type: "getConfig" } : message.type === "removeConnection"
       ? { type: "removeConnection", id: message.id } : { type: "saveConfig", config: message.config };

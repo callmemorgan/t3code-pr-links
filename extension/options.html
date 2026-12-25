@@ -1,9 +1,25 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Connect to T3 Code</title><link rel="stylesheet" href="threads.css"><link rel="stylesheet" href="options.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T3Code PR Links settings</title><link rel="stylesheet" href="threads.css"><link rel="stylesheet" href="options.css"></head>
 <body><main>
-  <header><span class="mark" aria-hidden="true">T3</span><div><h1>Connect to T3 Code</h1><p>Choose the endpoint where your T3 Code server is running.</p></div></header>
-  <p class="hint">Keep T3 Code open. In T3’s <strong>Settings → Connections → Authorized clients</strong>, create a pairing code with permission to read threads, then paste it below.</p>
+  <header><span class="mark" aria-hidden="true">T3</span><div><h1>T3Code PR Links</h1><p>Open GitHub pull requests in T3 Code.</p></div></header>
+  <section class="intro">
+    <h2>Open PRs without pairing</h2>
+    <p>With the <strong>T3 Code desktop app</strong> installed, click <strong>Open in T3 Code</strong> on a GitHub pull request. T3 looks for a linked thread on your connected computers and asks before checking out the PR.</p>
+    <a href="https://github.com/pulls" target="_blank" rel="noopener">Go to GitHub pull requests ↗</a>
+  </section>
+  <h2>Thread previews <span class="hint">(optional)</span></h2>
+  <p>Pair a server to see matching thread titles, archived threads and branches in Chrome. Each server previews one computer. Opening a PR in T3 works without pairing.</p>
+  <p id="status" role="status">Loading connections…</p>
+  <button id="reload-config" type="button" hidden>Retry loading connections</button>
+  <section id="saved" aria-label="Saved connections" hidden>
+    <div class="actions"><button id="pause" type="button" disabled>Pause previews</button>
+    <button id="test" type="button" disabled>Check saved connections</button></div>
+    <div id="connections"></div><div id="computers"></div>
+  </section>
+  <details id="pair">
+  <summary>Pair a T3 server</summary>
+  <p>In T3’s <strong>Settings → Sharing &amp; access</strong>, create a pairing code with permission to read threads. Older versions call this <strong>Connections → Authorized clients</strong>.</p>
   <form id="settings-form">
     <label for="endpoint">Endpoint URI</label><input id="endpoint" type="url" required maxlength="2048" value="http://127.0.0.1:3773" placeholder="http://127.0.0.1:3773" aria-describedby="endpoint-hint" disabled>
     <p id="endpoint-hint" class="hint">Use your preferred local or remote T3 server address. The desktop app usually starts on port 3773; use the port shown in T3 if it differs. Use HTTPS for remote servers.</p>
@@ -12,11 +28,7 @@
     <label for="name">Display name <span class="hint">(optional)</span></label><input id="name" maxlength="200" placeholder="This computer" disabled>
     <div class="actions"><button id="save" type="submit" disabled>Connect</button><button id="cancel-edit" type="button" hidden>Cancel edit</button></div>
   </form>
-  <p id="status" role="status">Loading connections…</p>
-  <button id="reload-config" type="button" hidden>Retry loading connections</button>
-  <section aria-labelledby="saved-title"><h2 id="saved-title">Saved connections</h2><div id="computers"></div>
-    <button id="test" type="button" disabled>Check saved connections</button><div id="connections"></div>
-  </section>
-  <p class="hint">Chrome will ask for access to the endpoint you choose. Your access token stays in this Chrome profile. Removing a connection forgets that token; you can also revoke the client in T3’s settings.</p>
+  <p class="hint">Chrome will ask for access to the endpoint you choose. Your access token stays in this Chrome profile. Removing a connection forgets that token. You can also revoke the client in T3’s settings.</p>
+  </details>
 </main><script src="common.js"></script><script src="ui.js"></script><script src="api.js"></script><script src="options.js"></script></body>
 </html>

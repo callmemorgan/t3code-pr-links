@@ -16,6 +16,14 @@
     return `t3code://threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
   }
 
+  // T3 resolves this against its own connected environments. Never forward the
+  // page's search string, fragment, title or branch as prompt-link parameters.
+  function pullRequestUrl({ repository, number }) {
+    if (typeof repository !== "string" || !/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(repository)
+        || !Number.isSafeInteger(number) || number < 1) return null;
+    return `t3code://new?pr=${encodeURIComponent(repository.toLowerCase() + "/" + number)}`;
+  }
+
   function parseBranchLink(value) {
     try {
       const url = new URL(value, "https://github.com");
@@ -85,6 +93,6 @@
     return { pr, head, branch, repository, key, query: key ? JSON.stringify([key, head]) : null };
   }
 
-  root.T3Pr = { parsePullRequest, threadUrl, parseBranchLink, headBranch, isPullRequestList, repositoryPage, branchPage, pageContext };
+  root.T3Pr = { parsePullRequest, pullRequestUrl, threadUrl, parseBranchLink, headBranch, isPullRequestList, repositoryPage, branchPage, pageContext };
   if (typeof module !== "undefined") module.exports = root.T3Pr;
 })(globalThis);

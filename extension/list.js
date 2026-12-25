@@ -1,5 +1,7 @@
 (() => {
   const BADGE = "t3code-pr-list-badge";
+  const ACTION = "t3code-pr-list-open";
+  const rowControl = `.${BADGE}, .${ACTION}`;
   let signature = null;
   let version = 0;
   let result = null;
@@ -15,10 +17,7 @@
     const found = [];
     for (const link of document.querySelectorAll('main h3 a[href], .js-issue-row a.Link--primary[href], a[data-testid="issue-pr-title-link"][href]')) {
       const pr = T3Pr.parsePullRequest(link.href);
-      if (pr) {
-        if (found.length === 100) { found.truncated = true; break; }
-        found.push({ link, pr });
-      }
+      if (pr) found.push({ link, pr });
     }
     return found;
   }
@@ -35,24 +34,27 @@
   }
   function openMenus() { return document.querySelectorAll(`details.${BADGE}[open]`); }
 
-  function removeBadges() { document.querySelectorAll(`.${BADGE}`).forEach(node => node.remove()); }
+  function removeBadges() { document.querySelectorAll(rowControl).forEach(node => node.remove()); }
   function signatureFor(entries) {
-    const keys = [...new Set(entries.map(entry => entry.pr.key))].sort();
-    return keys.length ? JSON.stringify([location.pathname, location.search, keys, Boolean(entries.truncated)]) : null;
+    const keys = [...new Set(entries.slice(0, 100).map(entry => entry.pr.key))].sort();
+    return keys.length ? JSON.stringify([location.pathname, location.search, keys, entries.length > 100]) : null;
   }
 
   function render(entries) {
     const count = new Set(entries.filter(({ pr }) => T3Settings.filter(result?.matches?.[pr.key] || []).length).map(({ pr }) => pr.key)).size;
-    if (result) globalThis.T3Badge?.set("list", count, !result.ok || Boolean(result.lookupWarnings?.length)
+    if (result?.linksOnly) globalThis.T3Badge?.clear("list");
+    else if (result) globalThis.T3Badge?.set("list", count, !result.ok || Boolean(result.lookupWarnings?.length)
       || (result.environments || []).some(environment => !environment.ok));
     for (const { link, pr } of entries) {
-      let badge = link.nextElementSibling?.classList.contains(BADGE) ? link.nextElementSibling : null;
+      let badge = link.nextElementSibling?.matches(rowControl) ? link.nextElementSibling : null;
       const threads = T3Settings.sort(T3Settings.filter(result?.matches?.[pr.key] || []));
-      const rowSignature = JSON.stringify(threads);
-      if (!threads.length) { badge?.remove(); continue; }
+      const rowSignature = threads.length ? JSON.stringify(threads) : pr.key;
       if (rowSignatures.get(badge) === rowSignature) continue;
       badge?.remove();
-      if (threads.length === 1) {
+      if (!threads.length) {
+        badge = T3Ui.openPullRequest(document, pr, true);
+        badge.classList.add(ACTION);
+      } else if (threads.length === 1) {
         const thread = threads[0];
         const href = T3Pr.threadUrl(thread.environmentId, thread.id);
         if (!href) continue;
@@ -105,12 +107,13 @@
     const requestSignature = signature;
     pending = true;
     pendingLookup = (async () => { try {
-      const urls = [...new Map(entries.map(({ pr }) => [pr.key, `https://github.com/${pr.repository}/pull/${pr.number}`])).values()];
+      // Only metadata lookups are limited. Every row can open in T3 directly.
+      const urls = [...new Map(entries.slice(0, 100).map(({ pr }) => [pr.key, `https://github.com/${pr.repository}/pull/${pr.number}`])).values()];
       const response = await chrome.runtime.sendMessage({ type: "batchLookup", urls });
       if (requestVersion !== version || !T3Pr.isPullRequestList(location.href)) return;
       if (signatureFor(targets()) !== requestSignature) return sync(true, forPopup);
       result = response || { ok: false, error: "No response from T3 Code. Refresh to try again." };
-      if (entries.truncated) result = { ...result, truncated: true, lookupWarnings: [...(result.lookupWarnings || []),
+      if (entries.length > 100 && !result.linksOnly) result = { ...result, truncated: true, lookupWarnings: [...(result.lookupWarnings || []),
         "Only the first 100 PR rows were checked. Narrow the GitHub list to check other PRs."] };
       completedAt = Date.now();
       if (T3Settings.get().listBadges) render(targets());
@@ -126,6 +129,15 @@
   }
 
   chrome.runtime.onMessage?.addListener((message, sender, sendResponse) => {
+    if (message?.type === "connectionsChanged" && sender.id === chrome.runtime.id && !sender.tab) {
+      version++;
+      result = null;
+      pending = false;
+      removeBadges();
+      globalThis.T3Badge?.clear("list");
+      if (!document.hidden) void sync();
+      return false;
+    }
     if (message?.type !== "listContext" || sender.id !== chrome.runtime.id
         || sender.url !== chrome.runtime.getURL("popup.html") || !T3Pr.isPullRequestList(location.href)) return false;
     void (pending && pendingLookup ? pendingLookup : sync(message.force === true, true)).then(() => {

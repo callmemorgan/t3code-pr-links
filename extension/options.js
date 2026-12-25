@@ -4,11 +4,16 @@ let loaded = false;
 let busy = false;
 let editingId = null;
 let saved = [];
+let paused = false;
+const pair = document.getElementById("pair");
+const pause = document.getElementById("pause");
+if (location.hash === "#pair") pair.open = true;
 
 function updateControls() {
   for (const id of ["save", "test", "endpoint", "pairing-code", "name", "cancel-edit"]) document.getElementById(id).disabled = !loaded || busy;
   document.querySelectorAll(".computer button").forEach(button => { button.disabled = busy; });
-  document.getElementById("test").disabled = !loaded || busy || !saved.length;
+  pause.disabled = !loaded || busy || !saved.length;
+  document.getElementById("test").disabled = pause.disabled || paused;
   document.getElementById("save").textContent = busy ? "Connecting…" : editingId ? "Save connection" : "Connect";
 }
 function resetForm() {
@@ -26,8 +31,11 @@ async function request(message) {
 }
 function showConfig(config) {
   saved = config.connections || [];
+  paused = config.paused === true;
+  document.getElementById("saved").hidden = !saved.length;
+  pause.textContent = paused ? "Resume previews" : "Pause previews";
+  document.getElementById("connections").replaceChildren();
   computerContainer.replaceChildren();
-  if (!saved.length) computerContainer.append(T3Ui.element(document, "p", "hint", "No connections yet. Enter your endpoint URI and pairing code above."));
   for (const connection of saved) {
     const row = T3Ui.element(document, "article", "computer");
     row.append(T3Ui.element(document, "h3", "", connection.name));
@@ -38,6 +46,7 @@ function showConfig(config) {
     edit.type = "button";
     edit.addEventListener("click", () => {
       editingId = connection.id;
+      pair.open = true;
       document.getElementById("endpoint").value = connection.endpoint;
       document.getElementById("name").value = connection.name;
       document.getElementById("pairing-code").value = "";
@@ -69,10 +78,21 @@ async function loadConfig() {
   try {
     showConfig((await request({ type: "getConfig" })).config);
     loaded = true;
-    status.textContent = saved.length ? "Choose a saved connection to edit, or connect another endpoint." : "Enter your endpoint URI and pairing code to get started.";
+    status.textContent = paused ? "Previews are paused. Your connections are saved." : "";
   } catch (error) { status.textContent = error.message; document.getElementById("reload-config").hidden = false; }
   updateControls();
 }
+pause.addEventListener("click", async () => {
+  if (!loaded || busy) return;
+  busy = true;
+  updateControls();
+  try {
+    await request({ type: "setPreviewsPaused", paused: !paused });
+    showConfig((await request({ type: "getConfig" })).config);
+    status.textContent = paused ? "Previews are paused. Your connections are saved." : "Previews are on.";
+  } catch (error) { status.textContent = error.message; }
+  finally { busy = false; updateControls(); }
+});
 document.getElementById("reload-config").addEventListener("click", () => void loadConfig());
 document.getElementById("cancel-edit").addEventListener("click", resetForm);
 document.getElementById("settings-form").addEventListener("submit", async event => {
@@ -98,8 +118,8 @@ document.getElementById("settings-form").addEventListener("submit", async event 
     document.getElementById("pairing-code").value = "";
     showConfig((await request({ type: "getConfig" })).config);
     resetForm();
-    document.getElementById("connections").replaceChildren();
-    status.textContent = response.warning ? `Pairing saved. ${response.warning}` : "Connected. Refresh your GitHub tabs to find matching T3 threads.";
+    pair.open = false;
+    status.textContent = response.warning ? `Pairing saved. ${response.warning}` : paused ? "Connected. Resume previews to see matches." : "Connected. Thread previews are on.";
   } catch (error) { status.textContent = error.message; }
   finally { busy = false; updateControls(); }
 });

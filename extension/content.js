@@ -1,5 +1,6 @@
 (() => {
   const ID = "t3code-pr-links";
+  const ACTIONS = "t3code-pr-actions";
   let currentKey = null;
   let currentQuery = null;
   let generation = 0;
@@ -14,7 +15,23 @@
   // (workspace paths, projects, raw errors) that github.com scripts could read.
   const signatures = new WeakMap();
 
-  function removePanel() { document.getElementById(ID)?.remove(); }
+  function removePanel() {
+    document.getElementById(ID)?.remove();
+    document.getElementById(ACTIONS)?.remove();
+  }
+  // Keep the click target in place as optional previews load or filters change.
+  function prActions(anchor, pr) {
+    let actions = document.getElementById(ACTIONS);
+    if (actions?.dataset.key !== pr.key) {
+      actions?.remove();
+      actions = document.createElement("div");
+      actions.id = ACTIONS;
+      actions.dataset.key = pr.key;
+      actions.append(T3Ui.openPullRequest(document, pr));
+    }
+    if (actions.previousElementSibling !== anchor) anchor.insertAdjacentElement("afterend", actions);
+    return actions;
+  }
   function queryFor(context) { return context.query ? JSON.stringify([context.query, T3Settings.get().liveBranches]) : null; }
 
   // GitHub briefly drops the branch picker or the PR header's branch links while
@@ -31,24 +48,26 @@
   function render() {
     const context = pageContext();
     if (queryFor(context) !== currentQuery) { removePanel(); return; }
-    if (!currentKey || !result) { removePanel(); return; }
-    const allThreads = Array.isArray(result.threads) ? result.threads : [];
+    if (!currentKey) { removePanel(); return; }
+    const allThreads = Array.isArray(result?.threads) ? result.threads : [];
     const threads = T3Settings.sort(T3Settings.filter(allThreads));
     const hiddenCount = allThreads.length - threads.length;
-    const unavailable = (result.environments || []).filter(environment => !environment.ok);
-    const warnings = result.lookupWarnings || [];
+    const unavailable = (result?.environments || []).filter(environment => !environment.ok);
+    const warnings = result?.lookupWarnings || [];
     // The toolbar count does not depend on finding a place for the panel.
-    globalThis.T3Badge?.set(context.pr ? "pr" : "branch", threads.length, unavailable.length > 0 || warnings.length > 0 || !result.ok);
+    if (result?.linksOnly) globalThis.T3Badge?.clear("pr", "branch");
+    else if (result) globalThis.T3Badge?.set(context.pr ? "pr" : "branch", threads.length, unavailable.length > 0 || warnings.length > 0 || !result.ok);
     const anchor = context.branch ? document.querySelector("main") : document.querySelector("#partial-discussion-header")
       || document.querySelector(".gh-header")
       || document.querySelector('[data-testid="issue-header"]')
       || document.querySelector('[data-component="PageHeader"][data-has-nav]')
       || document.querySelector('h1[data-component="PH_Title"]')?.closest('[data-component="PageHeader"]');
     if (!anchor) return;
+    const actions = context.pr && prActions(anchor, context.pr);
     let panel = document.getElementById(ID);
     if (panel?.dataset.key !== currentKey) { panel?.remove(); panel = null; }
-    if (result.ok && !allThreads.length && !unavailable.length && !warnings.length) {
-      removePanel();
+    if (!result || result.linksOnly || (result.ok && !allThreads.length && !unavailable.length && !warnings.length)) {
+      panel?.remove();
       return;
     }
     const signature = JSON.stringify([threads, hiddenCount, unavailable, warnings, result.error]);
@@ -66,19 +85,16 @@
       panel.id = ID;
       panel.setAttribute("aria-label", "T3 Code threads");
       panel.dataset.key = currentKey;
-      if (context.branch) anchor.prepend(panel);
-      else anchor.insertAdjacentElement("afterend", panel);
+      if (actions) actions.append(panel);
+      else anchor.prepend(panel);
     }
     signatures.set(panel, signature);
     panel.replaceChildren();
-    const mark = document.createElement("span");
-    mark.className = "t3code-pr-mark";
-    mark.textContent = "T3";
-    panel.append(mark);
+    if (context.branch) panel.append(T3Ui.element(document, "span", "t3code-pr-mark", "T3"));
     const body = T3Ui.element(document, "div", "t3code-pr-body");
     const links = T3Ui.element(document, "div", "t3code-pr-thread-list");
     for (const thread of threads) {
-      const row = T3Ui.threadRow(document, thread, { single: threads.length === 1 });
+      const row = T3Ui.threadRow(document, thread, { single: Boolean(context.branch) && threads.length === 1 });
       if (row) links.append(row);
       if (["branch", "checkout"].includes(thread.matchType)) {
         links.append(T3Ui.element(document, "p", "t3code-pr-source-branch", `Matching branch: ${thread.matchedBranch || thread.branch}`));
@@ -157,6 +173,15 @@
   }
 
   chrome.runtime.onMessage?.addListener((message, sender, sendResponse) => {
+    if (message?.type === "connectionsChanged" && sender.id === chrome.runtime.id && !sender.tab) {
+      generation++;
+      result = null;
+      inFlight = false;
+      removePanel();
+      globalThis.T3Badge?.clear("pr", "branch");
+      if (!document.hidden) void sync();
+      return false;
+    }
     if (message?.type !== "pageContext" || sender.id !== chrome.runtime.id
         || sender.url !== chrome.runtime.getURL("popup.html")) return false;
     void (inFlight && pendingLookup ? pendingLookup : sync(message.force === true)).then(() => {

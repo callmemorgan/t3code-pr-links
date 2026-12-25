@@ -88,6 +88,23 @@ test("invalid navigation cancels an in-flight repository query and leaves export
   assert.equal(dom.window.document.getElementById("export").disabled, true);
 });
 
+test("unpaired searches open a pasted PR directly and explain the limit for repository searches", async t => {
+  const dom = browser(t, async () => ({ ok: true, linksOnly: true, environments: [] }));
+  await tick();
+  const document = dom.window.document;
+  assert.match(document.getElementById("status").textContent, /Pair a server/);
+  assert.equal(document.getElementById("preview-results").hidden, true);
+  document.getElementById("repository").value = "https://github.com/Owner/Repo/pull/57/files?prompt=bad";
+  document.getElementById("lookup").dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
+  await tick();
+  assert.equal(document.querySelector("#open-pr a").href, "t3code://new?pr=owner%2Frepo%2F57");
+  assert.equal(document.getElementById("threads").textContent, "");
+  assert.equal(document.getElementById("coverage").textContent, "");
+  document.getElementById("repository").value = "bad-url";
+  document.getElementById("lookup").dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
+  assert.equal(document.querySelector("#open-pr a"), null);
+});
+
 test("pasted PR URLs perform an exact lookup and label the loaded PR", async t => {
   const requests = [];
   const dom = browser(t, async request => { requests.push(request); return { ok: true, threads: [] }; });
@@ -275,4 +292,27 @@ test("branch lookups keep Unicode spaces that Git allows and trim only ASCII whi
   await tick();
   assert.equal(requests[1].branch, "Feature/foo　");
   assert.equal(document.getElementById("branch").value, "Feature/foo　");
+});
+
+test("changing preview connections clears open results and discards pending metadata", async t => {
+  let changed, resolve;
+  const storage = { onChanged: { addListener(fn) { changed = fn; } } };
+  const rows = { ok: true, threads: [{ id: "work", environmentId: "env", title: "Old work" }] };
+  let pending = false;
+  const dom = browser(t, () => pending ? new Promise(done => { resolve = done; }) : Promise.resolve(rows), "?repository=owner%2Frepo", storage);
+  await tick();
+  const { document } = dom.window;
+  assert.ok(document.querySelector(".thread"));
+  changed({ t3PreviewsPaused: { newValue: true } }, "local");
+  assert.equal(document.querySelector(".thread"), null);
+  assert.equal(document.getElementById("export").disabled, true);
+  pending = true;
+  document.getElementById("lookup").dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
+  await tick();
+  changed({ t3Connections: { newValue: [] } }, "local");
+  resolve(rows);
+  await tick();
+  assert.equal(document.querySelector(".thread"), null);
+  assert.match(document.getElementById("status").textContent, /settings changed/);
+  assert.equal(document.getElementById("load").disabled, false);
 });

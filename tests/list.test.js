@@ -16,6 +16,31 @@ function list(t, sendMessage, runtime = {}) {
   return dom;
 }
 
+test("unpaired lists offer PR actions that follow reused rows, respect settings and never imply a match", async t => {
+  let handler;
+  let result = { ok: true, linksOnly: true, environments: [] };
+  const dom = list(t, async () => result, { id: "test-id", onMessage: { addListener(fn) { handler = fn; } } });
+  const { document } = dom.window;
+  document.querySelector("ul").insertAdjacentHTML("beforeend", '<li><h3><a href="/a/b/issues/1">Issue</a></h3></li>');
+  const actions = () => [...document.querySelectorAll(".t3code-pr-list-open, .t3code-pr-list-badge")];
+  await tick();
+  assert.deepEqual(actions().map(a => a.href), ["t3code://new?pr=owner%2Frepo%2F42", "t3code://new?pr=owner%2Frepo%2F43"]);
+  assert.match(actions()[0].textContent, /Open in T3/);
+  document.querySelector("h3 a").href = "/Owner/Repo/pull/44?prompt=bad";
+  dom.window.dispatchEvent(new dom.window.Event("focus"));
+  await tick();
+  assert.equal(actions()[0].href, "t3code://new?pr=owner%2Frepo%2F44");
+  await dom.window.T3Settings.update({ listBadges: false });
+  await tick();
+  assert.equal(actions().length, 0);
+  await dom.window.T3Settings.update({ listBadges: true });
+  await tick();
+  result = { ok: true, matches: { "owner/repo#44": [thread] }, environments: [{ name: "Offline", ok: false }] };
+  handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
+  await tick();
+  assert.deepEqual(actions().map(a => a.href), ["t3code://threads/mini/t1", "t3code://new?pr=owner%2Frepo%2F43"]);
+});
+
 test("PR list batches lookup and adds a direct thread link only beside matching titles", async t => {
   const requests = [];
   const dom = list(t, async message => { requests.push(message); return { ok: true, matches: { "owner/repo#42": [{ ...thread, branch: "private/branch" }], "owner/repo#43": [] } }; });
@@ -162,4 +187,5 @@ test("lists beyond 100 rows report incomplete coverage and flag the toolbar", as
   assert.equal(context.result.truncated, true);
   assert.ok(context.result.lookupWarnings[0].includes("first 100 PR rows"));
   assert.equal(badges.at(-1).problem, true);
+  assert.equal(dom.window.document.querySelectorAll(".t3code-pr-list-open").length, 101);
 });
