@@ -15,6 +15,7 @@
     return url.href.replace(/\/+$/, "");
   }
 
+  function isMcp(endpoint) { return new URL(endpoint).pathname === "/mcp"; }
   function permissionOrigin(endpoint) { return `${new URL(normalizeEndpoint(endpoint)).origin}/*`; }
   function endpointUrl(endpoint, path) { return `${endpoint}/${path.replace(/^\//, "")}`; }
   const identifier = value => typeof value === "string" && value.length > 0 && value.length <= 256 && !/[\x00-\x1f\x7f]/.test(value);
@@ -123,11 +124,15 @@
       await storageReady;
       return (await chrome.storage.local.get(CONNECTIONS))[CONNECTIONS] || [];
     }
-    function publicConnection({ id, name, endpoint, environmentId, expiresAt }) { return { id, name, endpoint, environmentId, expiresAt }; }
+    function publicConnection({ id, name, endpoint, environmentId, expiresAt, linked }) { return { id, name, endpoint, environmentId, expiresAt, ...(isMcp(endpoint) ? { linked } : {}) }; }
     // Give up site access once no saved connection uses that origin.
     async function releaseOrigin(endpoint, remaining) {
+      if (isMcp(endpoint)) {
+        if (!remaining.some(item => isMcp(item.endpoint))) await chrome.permissions.remove({ permissions: ["nativeMessaging"] }).catch(() => {});
+        return;
+      }
       const origin = permissionOrigin(endpoint);
-      if (remaining.some(item => permissionOrigin(item.endpoint) === origin)) return;
+      if (remaining.some(item => !isMcp(item.endpoint) && permissionOrigin(item.endpoint) === origin)) return;
       try { await chrome.permissions.remove({ origins: [origin] }); } catch { /* Settings can still remove access. */ }
     }
     async function request(endpoint, path, { token, method = "GET", body, headers = {} } = {}) {
@@ -172,6 +177,44 @@
       url.searchParams.set("orchestrationProtocol", PROTOCOL);
       return openRpc(Socket, url.href, timeout);
     }
+    // The T3 MCP transport rejects browser requests. Only this worker talks to
+    // the optional host. It receives no GitHub URL, query, or arbitrary tool name.
+    function mcp(action, connection) {
+      return new Promise((resolve, reject) => {
+        const threads = [];
+        const unavailable = () => reject(new Error("Install the T3Code PR Links MCP helper and allow native messaging in Settings."));
+        let port;
+        try { port = chrome.runtime.connectNative("com.callmemorgan.t3code_pr_links_mcp"); }
+        catch { unavailable(); return; }
+        const timer = setTimeout(() => {
+          if (threads.length) resolve({ threads, partial: true });
+          else reject(new Error("T3 MCP timed out. Check the server and sign in again if needed."));
+          port.disconnect();
+        }, action === "connect" ? 210000 : 90000);
+        port.onDisconnect.addListener(() => {
+          void chrome.runtime.lastError;
+          clearTimeout(timer);
+          unavailable();
+        });
+        port.onMessage.addListener(message => {
+          const row = message.thread;
+          if (row && identifier(row.id) && identifier(row.environmentId) &&
+              (row.environmentId === connection.environmentId || connection.linked)) {
+            threads.push({ id: row.id, environmentId: row.environmentId, title: String(row.title || "Untitled thread").slice(0, 300),
+              computer: row.environmentId === connection.environmentId ? connection.name : connection.name + " / " + String(row.label || row.environmentId).slice(0, 200),
+              updatedAt: row.updatedAt, pullRequests: threadLinks(row), mcp: true, archived: false, subagent: row.subagent === true });
+            return;
+          }
+          clearTimeout(timer);
+          if (message.done && identifier(message.environmentId) && (action === "connect" || message.environmentId === connection.environmentId)) {
+            resolve({ ...message, threads });
+          } else reject(new Error(action === "connect" ? "MCP sign-in failed. Check the URL and approve read-only access in T3." : "T3 MCP request failed. Check the server and reconnect in Settings."));
+          port.disconnect();
+        });
+        port.postMessage({ action, endpoint: connection.endpoint, token: connection.token,
+          environmentId: connection.environmentId, linked: connection.linked });
+      });
+    }
     async function connect(input) {
       return mutate(async () => {
         const endpoint = normalizeEndpoint(input?.endpoint);
@@ -181,7 +224,10 @@
         if (!existing && saved.length >= 12) throw new Error("You can save up to 12 T3 connections.");
         const name = typeof input.name === "string" ? input.name.trim() : "";
         if (name.length > 200 || /[\x00-\x1f\x7f]/.test(name) || name === "all") throw new Error("Enter a valid display name other than 'all'.");
-        const data = await descriptor(endpoint);
+        const native = isMcp(endpoint);
+        if (native && !/^(https:|http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/])/.test(endpoint)) throw new Error("Use HTTPS for remote MCP URLs.");
+        const reuse = existing?.endpoint === endpoint && !input.renew;
+        const data = native ? await mcp(reuse ? "status" : "connect", reuse ? existing : { endpoint }) : await descriptor(endpoint);
         const duplicate = saved.find(item => item.id !== existing?.id && (item.endpoint === endpoint || item.environmentId === data.environmentId));
         if (duplicate) throw new Error(`This T3 environment is already saved as ${duplicate.name}. Edit that connection instead.`);
         // A server label gets the same checks as a typed name, falling back to the host.
@@ -190,7 +236,11 @@
         if (saved.some(item => item.id !== existing?.id && item.name === displayName)) throw new Error("Choose a unique display name for this connection.");
         const pairingCode = typeof input.pairingCode === "string" ? input.pairingCode.trim() : "";
         let token, expiresAt;
-        if (pairingCode) {
+        if (native && !reuse) {
+          if (!data.token || !Number.isFinite(data.expiresIn) || data.expiresIn <= 0) throw new Error("Invalid MCP authorization.");
+          token = data.token;
+          expiresAt = new Date(now() + data.expiresIn * 1000).toISOString();
+        } else if (!native && pairingCode) {
           if (pairingCode.length > 8192) throw new Error("The pairing code is too long.");
           const result = await request(endpoint, "/oauth/token", {
             method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -212,13 +262,14 @@
           ({ token, expiresAt } = existing);
         }
         const connection = { id: existing?.id || crypto.randomUUID(), name: displayName,
-          endpoint, environmentId: data.environmentId, token, expiresAt };
+          endpoint, environmentId: data.environmentId, token, expiresAt, ...(native ? { linked: input.linked === true } : {}) };
         // Save a redeemed one-time code's token before testing the remaining API,
         // so a transient failure does not force the user to mint another code.
         const next = [...saved.filter(item => item.id !== connection.id), connection];
         await chrome.storage.local.set({ [CONNECTIONS]: next });
         snapshots.clear();
         if (existing && existing.endpoint !== endpoint) await releaseOrigin(existing.endpoint, next);
+        if (native) return { ok: true, connection: publicConnection(connection) };
         let warning;
         try {
           const socket = await rpc(connection);
@@ -262,18 +313,32 @@
     }
     const rank = thread => ({ linked: 0, branch: 1, checkout: 2, repository: 3 })[thread.matchType] ?? 4;
     // Sub-agents rank last so they cannot push other threads past the result limits.
+    const threadKey = thread => JSON.stringify([thread.environmentId, thread.id]);
     function sort(threads) { return threads.sort((a, b) => Number(a.subagent) - Number(b.subagent) || rank(a) - rank(b) || Number(a.archived) - Number(b.archived) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))); }
     function publicThread(thread) { const { repositoryKey: ignored, projectId: ignoredId, ...result } = thread; return result; }
     async function lookup(connection, input) {
       if (input.type === "status") {
+        if (isMcp(connection.endpoint)) { await mcp("status", connection); return { threads: [] }; }
         // Proves the descriptor, token, ticket and WebSocket without downloading thread metadata.
         await descriptor(connection.endpoint, connection.environmentId);
         (await rpc(connection)).close();
         return { threads: [] };
       }
       if (input.type === "checkoutLookup" && connection.environmentId !== input.environmentId) return { threads: [] };
-      const threads = await loadSnapshot(connection);
       const warnings = [];
+      let threads;
+      if (isMcp(connection.endpoint)) {
+        warnings.push("MCP covers explicit PR links on active threads only. Archived threads and branch checks require a direct connection.");
+        if (input.type === "branchLookup" || input.type === "checkoutLookup") return { threads: [], lookupWarnings: warnings };
+        let pending = snapshots.get(connection.id);
+        if (!pending) {
+          pending = mcp("lookup", connection).finally(() => snapshots.delete(connection.id));
+          snapshots.set(connection.id, pending);
+        }
+        const result = await pending;
+        if (result.partial) warnings.push("Some MCP threads or linked environments could not be checked.");
+        threads = result.threads;
+      } else threads = await loadSnapshot(connection);
       if (input.type === "batchLookup") {
         const matches = {};
         for (const query of input.queries) {
@@ -281,7 +346,7 @@
           matches[key] = threads.filter(thread => thread.pullRequests.some(link => link.repository === query.repository && link.number === query.number))
             .map(thread => publicThread({ ...thread, matchType: "linked" }));
         }
-        return { matches };
+        return { matches, lookupWarnings: warnings };
       }
       if (input.type === "checkoutLookup") {
         const thread = threads.find(item => item.id === input.threadId);
@@ -306,12 +371,12 @@
         const linked = input.type === "lookup" && thread.pullRequests.some(link => link.repository === input.repository && link.number === input.number);
         const repository = input.type === "repositoryLookup" && (thread.repositoryKey === `github.com/${input.repository}` || thread.pullRequests.some(link => link.repository === input.repository));
         const branch = targetBranch && thread.branch === targetBranch.branch && thread.repositoryKey === `github.com/${targetBranch.repository}`;
-        if (linked || repository || branch) matches.set(thread.id, { ...thread, matchType: linked ? "linked" : branch ? "branch" : "repository",
+        if (linked || repository || branch) matches.set(threadKey(thread), { ...thread, matchType: linked ? "linked" : branch ? "branch" : "repository",
           ...(branch && !linked ? { matchedBranch: targetBranch.branch } : {}) });
       }
       if (targetBranch && input.liveBranches !== false) {
         // Snapshots list archived threads first; check recently active workspaces within the limit.
-        const candidates = threads.filter(thread => !matches.has(thread.id) && thread.workspace && thread.repositoryKey === `github.com/${targetBranch.repository}`)
+        const candidates = threads.filter(thread => !matches.has(threadKey(thread)) && thread.workspace && thread.repositoryKey === `github.com/${targetBranch.repository}`)
           .sort((a, b) => Number(a.archived) - Number(b.archived) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
         const workspaces = [...new Set(candidates.map(thread => thread.workspace))];
         if (workspaces.length) {
@@ -331,11 +396,20 @@
           finally { socket?.close(); }
           if (workspaces.length > 12) warnings.push("Only the first 12 workspaces were checked for current branch matches. Recorded branches and PR links were checked on all threads.");
           for (const thread of candidates) if (statuses.get(thread.workspace) === targetBranch.branch) {
-            matches.set(thread.id, { ...thread, matchType: "checkout", matchedBranch: targetBranch.branch });
+            matches.set(threadKey(thread), { ...thread, matchType: "checkout", matchedBranch: targetBranch.branch });
           }
         }
       }
       return { threads: sort([...matches.values()]).map(publicThread), lookupWarnings: [...new Set(warnings)] };
+    }
+    function uniqueThreads(threads) {
+      const records = new Map();
+      for (const thread of threads) {
+        const key = threadKey(thread);
+        // A linked machine can also be paired directly. Keep its workspace and filter name.
+        if (!thread.mcp || !records.has(key)) records.set(key, thread);
+      }
+      return [...records.values()];
     }
     async function aggregate(input) {
       const saved = await connections();
@@ -352,7 +426,7 @@
         result.matches = {};
         const records = new Map(input.queries.map(query => {
           const key = `${query.repository}#${query.number}`;
-          return [key, sort([...new Map(results.flatMap(item => item.result?.matches[key] || []).map(thread => [`${thread.environmentId}:${thread.id}`, thread])).values()])];
+          return [key, sort(uniqueThreads(results.flatMap(item => item.result?.matches[key] || [])))];
         }));
         // Fill every PR's other threads before any sub-agents, so hidden sub-agents cannot use up the shared limit.
         let remaining = MAX_RESULTS;
@@ -366,7 +440,7 @@
         }
         if ([...records].some(([key, threads]) => threads.length > result.matches[key].length)) result.truncated = true;
       } else {
-        const records = [...new Map(results.flatMap(item => item.result?.threads || []).map(thread => [`${thread.environmentId}:${thread.id}`, thread])).values()];
+        const records = uniqueThreads(results.flatMap(item => item.result?.threads || []));
         result.threads = sort(records).slice(0, MAX_RESULTS);
         result.truncated = records.length > MAX_RESULTS;
       }
@@ -391,6 +465,6 @@
     }
     return { handle, storageReady };
   }
-  root.T3Api = { create, normalizeEndpoint, permissionOrigin, openRpc, threadLinks, repositoryKey };
+  root.T3Api = { create, normalizeEndpoint, isMcp, permissionOrigin, openRpc, threadLinks, repositoryKey };
   if (typeof module !== "undefined") module.exports = root.T3Api;
 })(globalThis);

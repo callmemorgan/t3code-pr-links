@@ -120,3 +120,25 @@ test("stored token remains usable when API verification fails after pairing", as
   assert.match(dom.window.document.getElementById("status").textContent, /Pairing saved.*T3 closed/);
   assert.equal(dom.window.document.getElementById("pairing-code").value, "");
 });
+
+test("MCP requests native messaging only and never forwards the direct pairing code", async t => {
+  const grants = [], requests = [];
+  const dom = options(t, async message => {
+    requests.push(message);
+    return { ok: true, config: { connections: [] } };
+  }, async grant => { grants.push(grant); return true; });
+  await tick();
+  const document = dom.window.document;
+  document.getElementById("pairing-code").value = "private";
+  const endpoint = document.getElementById("endpoint");
+  endpoint.value = "https://t3.example.test/mcp/";
+  endpoint.dispatchEvent(new dom.window.Event("input"));
+  assert.equal(document.getElementById("pairing-code").hidden, true);
+  document.getElementById("linked").checked = true;
+  submit(dom);
+  await tick();
+  assert.deepEqual(Array.from(grants[0].permissions), ["nativeMessaging"]);
+  assert.equal(grants[0].origins, undefined);
+  assert.equal(requests[1].config.linked, true);
+  assert.equal(requests[1].config.pairingCode, "");
+});

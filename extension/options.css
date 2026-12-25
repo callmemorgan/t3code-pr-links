@@ -6,3 +6,4 @@ h3 { margin: 0; font-size: 16px; }
 .actions { margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; }
 .endpoint, .hint { overflow-wrap: anywhere; }
 #connections ul { padding-left: 20px; } #connections li { margin-top: 8px; overflow-wrap: anywhere; }
+#mcp-options input { width: auto; }
