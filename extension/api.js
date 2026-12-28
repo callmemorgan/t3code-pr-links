@@ -1,8 +1,8 @@
 (function (root) {
   const PROTOCOL = "2";
   const CONNECTIONS = "t3Connections";
+  const PAUSED = "t3PreviewsPaused";
   const MAX_RESULTS = 200;
-  const setupError = () => Object.assign(new Error("Connect to T3 Code in Settings to find your threads."), { needsSetup: true });
 
   function normalizeEndpoint(value) {
     if (typeof value !== "string" || value.length > 2048) throw new Error("Enter a valid T3 endpoint URI.");
@@ -123,6 +123,9 @@
     async function connections() {
       await storageReady;
       return (await chrome.storage.local.get(CONNECTIONS))[CONNECTIONS] || [];
+    }
+    async function previewsPaused() {
+      return (await chrome.storage.local.get(PAUSED))[PAUSED] === true;
     }
     function publicConnection({ id, name, endpoint, environmentId, expiresAt, linked }) { return { id, name, endpoint, environmentId, expiresAt, ...(isMcp(endpoint) ? { linked } : {}) }; }
     // Give up site access once no saved connection uses that origin.
@@ -258,7 +261,7 @@
           token = result.access_token;
           expiresAt = new Date(now() + result.expires_in * 1000).toISOString();
         } else {
-          if (!existing || existing.endpoint !== endpoint || existing.environmentId !== data.environmentId) throw new Error("Enter a pairing code from T3 Code's Connections settings.");
+          if (!existing || existing.endpoint !== endpoint || existing.environmentId !== data.environmentId) throw new Error("Enter a pairing code from T3 Code’s Settings → Sharing & access.");
           ({ token, expiresAt } = existing);
         }
         const connection = { id: existing?.id || crypto.randomUUID(), name: displayName,
@@ -413,7 +416,9 @@
     }
     async function aggregate(input) {
       const saved = await connections();
-      if (!saved.length) throw setupError();
+      // Opening a PR in the desktop app needs no metadata or server access.
+      if (!saved.length || await previewsPaused()) return { ok: true, linksOnly: true, paused: saved.length > 0, environments: [] };
+      if (input.type === "previewMode") return { ok: true };
       const results = await Promise.all(saved.map(async connection => {
         try { return { connection, result: await lookup(connection, input) }; }
         catch (error) { return { connection, error: error.message }; }
@@ -449,19 +454,26 @@
     }
     async function handle(input) {
       try {
-        if (input.type === "getConfig") return { ok: true, config: { connections: (await connections()).map(publicConnection) } };
+        if (input.type === "getConfig") return { ok: true, config: {
+          connections: (await connections()).map(publicConnection), paused: await previewsPaused(),
+        } };
+        if (input.type === "setPreviewsPaused") return await mutate(async () => {
+          if (!(await connections()).length) throw new Error("No saved connections. Reload Settings.");
+          await chrome.storage.local.set({ [PAUSED]: input.paused });
+          return { ok: true };
+        });
         if (input.type === "saveConfig") return await connect(input.config);
         if (input.type === "removeConnection") return await mutate(async () => {
           const saved = await connections();
           const remaining = saved.filter(item => item.id !== input.id);
-          await chrome.storage.local.set({ [CONNECTIONS]: remaining });
+          await chrome.storage.local.set({ [CONNECTIONS]: remaining, ...(!remaining.length ? { [PAUSED]: false } : {}) });
           snapshots.clear();
           const removed = saved.find(item => item.id === input.id);
           if (removed) await releaseOrigin(removed.endpoint, remaining);
           return { ok: true };
         });
         return await aggregate(input);
-      } catch (error) { return { ok: false, error: error.message, ...(error.needsSetup ? { needsSetup: true } : {}) }; }
+      } catch (error) { return { ok: false, error: error.message }; }
     }
     return { handle, storageReady };
   }

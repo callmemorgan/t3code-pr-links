@@ -5,35 +5,44 @@ const path = require("node:path");
 const vm = require("node:vm");
 const T3Pr = require("../extension/common.js");
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function background(config = { connections: [] }) {
+const settings = fs.readFileSync(path.join(__dirname, "../extension/settings.js"), "utf8");
+function background() {
   let handler;
   let onInstalled;
-  let opened = 0;
+  const storageListeners = [];
+  const notifications = [];
   const calls = [];
   const badges = [];
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8"), {
-    URL, T3Pr, fetch() {}, WebSocket() {}, T3Api: { create() { return { storageReady: Promise.resolve(), async handle(request) { calls.push(request); return { ok: true, config }; } }; } },
-    T3Settings: { ready: Promise.resolve(), get: () => ({ includeArchived: true }), async update() {} },
-    importScripts() {}, chrome: { storage: { onChanged: { addListener() {} } }, action: {
+  vm.runInNewContext(settings + fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8"), {
+    URL, T3Pr, fetch() {}, WebSocket() {}, T3Api: { create() { return { storageReady: Promise.resolve(), async handle(request) { calls.push(request); return { ok: true }; } }; } },
+    importScripts() {}, chrome: { storage: { onChanged: { addListener(fn) { storageListeners.push(fn); } } },
+    tabs: { async query() { return [{ id: 12 }]; }, async sendMessage(id, data) { notifications.push({ id, ...data }); } }, action: {
       async setBadgeText(data) { badges.push(data); }, async setBadgeBackgroundColor() {}, async setTitle() {},
     }, runtime: {
       id: "test-id", getURL: p => `chrome-extension://test-id/${p}`,
       onInstalled: { addListener(fn) { onInstalled = fn; } }, onMessage: { addListener(fn) { handler = fn; } },
-      async openOptionsPage() { opened++; },
     } },
   });
-  return { handler, calls, badges, onInstalled: () => onInstalled(), opened: () => opened };
+  return { handler, calls, badges, onInstalled, onChanged: (...change) => storageListeners.forEach(fn => fn(...change)), notifications };
 }
 
-test("install/update opens connection setup only when no endpoints are saved", async () => {
-  const empty = background();
-  empty.onInstalled();
+test("install and update leave the user on their current tab with no pairing wizard", () => {
+  assert.equal(background().onInstalled, undefined);
+});
+
+test("only settings can pause previews, and tabs receive no credentials when settings change", async () => {
+  const { handler, calls, onChanged, notifications } = background();
+  const options = { id: "test-id", url: "chrome-extension://test-id/options.html" };
+  const message = { type: "setPreviewsPaused", paused: true };
+  assert.equal(handler(message, { ...options, url: "https://github.com/a/b/pull/12" }, () => {}), false);
+  assert.equal(handler(message, { ...options, url: "chrome-extension://test-id/popup.html" }, () => {}), false);
+  assert.equal(handler({ ...message, paused: "true" }, options, () => {}), false);
+  assert.equal(handler(message, options, () => {}), true);
+  onChanged({ t3Connections: { newValue: [{ token: "secret" }] } }, "local");
+  onChanged({ t3PreviewsPaused: { newValue: true } }, "local");
   await tick();
-  assert.equal(empty.opened(), 1);
-  const configured = background({ connections: [{ id: "local" }] });
-  configured.onInstalled();
-  await tick();
-  assert.equal(configured.opened(), 0);
+  assert.deepEqual({ ...calls[0] }, message);
+  assert.deepEqual(notifications, Array(2).fill({ id: 12, type: "connectionsChanged" }));
 });
 
 test("GitHub content scripts can read display preferences but cannot access endpoint credentials", async () => {
@@ -127,15 +136,15 @@ test("extension pages opened in tabs keep their page-scoped access and content s
   const inTab = url => ({ id: "test-id", url, tab: { id: 7, url } });
   const threads = inTab("chrome-extension://test-id/threads.html?repository=owner%2Frepo&branch=Feature%2Ffoo");
   const messages = {
-    status: { type: "status" }, getConfig: { type: "getConfig" }, saveConfig: { type: "saveConfig", config: { userdata: "/data", sshHosts: [] } },
+    status: { type: "status" }, previewMode: { type: "previewMode" }, getConfig: { type: "getConfig" }, saveConfig: { type: "saveConfig", config: { userdata: "/data", sshHosts: [] } },
     repositoryLookup: { type: "repositoryLookup", repository: "owner/repo" },
     directLookup: { type: "directLookup", url: "https://github.com/owner/repo/pull/42" },
     directBranchLookup: { type: "directBranchLookup", repository: "owner/repo", branch: "Feature/foo" },
   };
   for (const [sender, allowed] of [
-    [threads, ["status", "repositoryLookup", "directLookup", "directBranchLookup"]],
-    [inTab("chrome-extension://test-id/options.html"), ["status", "getConfig", "saveConfig", "repositoryLookup"]],
-    [{ id: "test-id", url: "chrome-extension://test-id/popup.html" }, ["status", "repositoryLookup"]],
+    [threads, ["status", "previewMode", "repositoryLookup", "directLookup", "directBranchLookup"]],
+    [inTab("chrome-extension://test-id/options.html"), ["status", "previewMode", "getConfig", "saveConfig", "repositoryLookup"]],
+    [{ id: "test-id", url: "chrome-extension://test-id/popup.html" }, ["status", "previewMode", "repositoryLookup"]],
     [inTab("https://github.com/owner/repo/pull/42"), []],
   ]) {
     for (const [type, message] of Object.entries(messages)) {
@@ -144,5 +153,5 @@ test("extension pages opened in tabs keep their page-scoped access and content s
   }
   assert.equal(handler({ type: "checkoutLookup", environmentId: "env", threadId: "thread" }, threads, () => {}), true);
   await tick();
-  assert.equal(calls.length, 11);
+  assert.equal(calls.length, 14);
 });

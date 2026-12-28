@@ -36,7 +36,10 @@ function render() {
   container.replaceChildren();
   document.getElementById("filter-notice").hidden = true;
   document.getElementById("export").disabled = !result?.ok || !shownThreads().length;
-  if (!result) return;
+  // Keep the filters in place while a repeat lookup runs or if it fails.
+  if (result) document.getElementById("preview-results").hidden = result.linksOnly === true;
+  document.getElementById("count").textContent = "";
+  if (!result || result.linksOnly) return;
   const all = result.threads || [];
   const threads = shownThreads();
   document.getElementById("count").textContent = `${threads.length} shown · ${all.length} loaded${result.truncated ? " · More threads exist; results were limited." : ""}`;
@@ -70,7 +73,9 @@ async function load() {
   const requestGeneration = ++generation;
   result = null;
   render();
-  document.getElementById("count").textContent = "";
+  const opener = document.getElementById("open-pr");
+  opener.replaceChildren();
+  if (query?.pr) opener.append(T3Ui.openPullRequest(document, query.pr));
   document.getElementById("coverage").textContent = "";
   if (!repository) {
     status.textContent = T3Pr.parsePullRequest(repositoryInput.value.trim()) && trimBranch(branchInput.value)
@@ -96,6 +101,12 @@ async function load() {
     loadedPullRequest = query.pr;
     loadedBranch = query.branch || null;
     checkedAt = new Date().toISOString();
+    if (result.linksOnly) {
+      status.textContent = query.pr ? `Open ${label} on your connected computers.`
+        : result.paused ? "Resume previews in Settings to search by repository or branch."
+        : "Pair a server in Settings to search by repository or branch, or paste a GitHub PR URL to open it directly.";
+      return;
+    }
     status.textContent = result.ok ? `Threads for ${label}` : result.error || "Could not read T3 data.";
     const environments = result.environments || [{ name: "This computer", ok: result.ok }];
     document.getElementById("coverage").textContent = environments.map(environment => environment.ok
@@ -195,6 +206,17 @@ function preferencesChanged() {
   else render();
 }
 T3Settings.subscribe(preferencesChanged);
+T3Settings.onConnectionsChanged(() => {
+  if (!activeQuery) return;
+  generation++;
+  activeQuery = null;
+  result = null;
+  render();
+  document.getElementById("preview-results").hidden = true;
+  document.getElementById("load").disabled = false;
+  document.getElementById("coverage").textContent = "";
+  document.getElementById("status").textContent = "Preview settings changed. Search again to update results.";
+});
 void T3Settings.ready.then(preferencesChanged);
 const initialParameters = new URL(location.href).searchParams;
 const initial = initialParameters.get("repository");

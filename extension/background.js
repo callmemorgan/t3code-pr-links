@@ -1,19 +1,17 @@
 importScripts("common.js", "api.js", "settings.js");
 
 const api = T3Api.create({ chrome, fetch, WebSocket });
-chrome.runtime.onInstalled.addListener(() => {
-  void api.handle({ type: "getConfig" }).then(result => {
-    if (result.ok && !result.config.connections.length) return chrome.runtime.openOptionsPage();
-  }).catch(() => {});
-});
 
-// Restricted local storage protects pairing tokens. Content scripts use these
-// messages for display preferences instead of gaining access to that storage.
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.preferences) return;
+function broadcast(message) {
   void chrome.tabs.query({}).then(tabs => Promise.all(tabs.map(tab =>
-    chrome.tabs.sendMessage(tab.id, { type: "preferencesChanged", preferences: changes.preferences.newValue }).catch(() => {})))).catch(() => {});
+    chrome.tabs.sendMessage(tab.id, message).catch(() => {})))).catch(() => {});
+}
+// Restricted local storage protects pairing tokens, so content scripts get
+// display preferences and change notices as messages, never connection records.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.preferences) broadcast({ type: "preferencesChanged", preferences: changes.preferences.newValue });
 });
+T3Settings.onConnectionsChanged(() => broadcast({ type: "connectionsChanged" }));
 
 // Settings (open_in_tab) and the thread browser run in tabs, so Chrome sets
 // sender.tab for them as well as for content scripts; it cannot tell them apart.
@@ -58,8 +56,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   let request;
-  if (message?.type === "status" && isExtensionPage(sender)) {
-    request = { type: "status" };
+  if (["status", "previewMode"].includes(message?.type) && isExtensionPage(sender)) {
+    request = { type: message.type };
+  } else if (message?.type === "setPreviewsPaused" && isExtensionPage(sender, "options.html") && typeof message.paused === "boolean") {
+    request = { type: "setPreviewsPaused", paused: message.paused };
   } else if (["getConfig", "saveConfig", "removeConnection"].includes(message?.type) && isExtensionPage(sender, "options.html")) {
     request = message.type === "getConfig" ? { type: "getConfig" } : message.type === "removeConnection"
       ? { type: "removeConnection", id: message.id } : { type: "saveConfig", config: message.config };

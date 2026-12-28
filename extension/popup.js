@@ -1,20 +1,19 @@
-async function currentPage(force) {
+async function askTab(message) {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) return null;
-    let context = await chrome.tabs.sendMessage(tab.id, { type: "pageContext", force });
-    if (!context?.pr && !context?.branch) {
-      try { context = await chrome.tabs.sendMessage(tab.id, { type: "listContext", force }) || context; } catch { /* Keep repository context if available. */ }
-    }
-    if (!context?.pr && !context?.branch && !context?.repository && !context?.list) return null;
-    return context;
+    return tab?.id ? await chrome.tabs.sendMessage(tab.id, message) : null;
   } catch { return null; }
+}
+// PR and branch pages reply at once with any earlier result. Lists wait for their lookup.
+async function currentPage(force) {
+  let context = await askTab({ type: "pageContext", immediate: true });
+  if (context && !context.pr && !context.branch) context = await askTab({ type: "listContext", force }) || context;
+  return context?.pr || context?.branch || context?.repository || context?.list ? context : null;
 }
 
 const installedVersion = chrome.runtime.getManifest?.().version;
 if (installedVersion) document.getElementById("version").textContent = `v${installedVersion}`;
 document.getElementById("settings-link").href = chrome.runtime.getURL("options.html");
-document.getElementById("connect-link").href = chrome.runtime.getURL("options.html");
 const threadsUrl = chrome.runtime.getURL("threads.html");
 function threadsPage(query = {}) {
   const search = Object.entries(query).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&");
@@ -23,10 +22,15 @@ function threadsPage(query = {}) {
 document.getElementById("lookup-link").href = threadsPage();
 
 // Returns the status-line count: PRs with shown threads on lists, otherwise shown threads.
-function showContext(context) {
-  document.getElementById("context").hidden = !context;
+function showContext(context, linksOnly) {
+  document.getElementById("context").hidden = !context || (linksOnly && !context.pr);
+  document.getElementById("context-previews").hidden = linksOnly;
   const container = document.getElementById("threads");
   container.replaceChildren();
+  // Keep an unchanged link in place so a finished lookup cannot take its focus or a click.
+  const opener = document.getElementById("open-pr");
+  const action = context?.pr ? T3Ui.openPullRequest(document, context.pr) : null;
+  if (opener.firstElementChild?.href !== action?.href) opener.replaceChildren(...(action ? [action] : []));
   if (!context) return;
   const title = document.getElementById("context-title");
   const repository = context.pr?.repository || context.branch?.repository || context.repository;
@@ -76,22 +80,46 @@ function showContext(context) {
   return shown;
 }
 
+let generation = 0;
 async function check(force = false) {
+  const requestGeneration = ++generation;
   const button = document.getElementById("retry");
   const status = document.getElementById("status");
   const details = document.getElementById("details");
   const connection = document.getElementById("connection");
   button.disabled = true;
   connection.dataset.state = "checking";
-  status.textContent = "Checking connections…";
+  status.textContent = "Checking this tab…";
   details.textContent = "";
   details.title = "";
   try {
     await T3Settings.ready;
-    const context = await currentPage(force);
-    const shown = showContext(context);
-    const response = context?.result || await chrome.runtime.sendMessage({ type: "status" });
-    document.getElementById("connect-link").hidden = response?.ok === true;
+    let context = await currentPage(force);
+    const mode = await chrome.runtime.sendMessage({ type: "previewMode" });
+    if (requestGeneration !== generation) return;
+    // Show the page before the lookup or status check, which can wait on unreachable servers.
+    showContext(context, mode?.linksOnly === true);
+    let response = mode;
+    if (!mode?.linksOnly) {
+      if (context?.pr || context?.branch) context = await askTab({ type: "pageContext", force }) || { ...context, result: null };
+      response = context?.result || await chrome.runtime.sendMessage({ type: "status" });
+    }
+    if (requestGeneration !== generation) return;
+    const linksOnly = response?.linksOnly === true;
+    const shown = showContext(context, linksOnly);
+    const connect = document.getElementById("connect-link");
+    connect.hidden = !linksOnly && response?.ok === true;
+    connect.textContent = response?.paused ? "Manage paused previews →" : linksOnly ? "Set up optional thread previews →" : "Check preview connections →";
+    connect.href = chrome.runtime.getURL(linksOnly && !response.paused ? "options.html#pair" : "options.html");
+    document.getElementById("preview-options").hidden = linksOnly;
+    if (linksOnly) {
+      connection.dataset.state = "ready";
+      status.textContent = "Open PRs with the T3 Code desktop app";
+      details.textContent = context?.pr ? "T3 looks for a linked thread on your connected computers. It asks before checkout."
+        : context?.list && T3Settings.get().listBadges ? "Use Open in T3 beside a pull request, or open its GitHub page."
+        : "Visit a GitHub pull request and click Open in T3 Code. Reload tabs opened before installation.";
+      return;
+    }
     if (!response?.ok) {
       const errors = response?.environments?.filter(environment => !environment.ok)
         .map(environment => `${environment.name}: ${environment.error}`).join("; ");
@@ -110,10 +138,11 @@ async function check(force = false) {
     if (unavailable.length) details.textContent = unavailable.map(environment => `${environment.name}: ${environment.error || "unavailable"}`).join("; ");
     if (warnings.length) { status.textContent = "Lookup was incomplete"; details.textContent += ` · ${warnings.join(" ")}`; }
   } catch (error) {
+    if (requestGeneration !== generation) return;
     connection.dataset.state = "attention";
     status.textContent = "Connection needs attention";
     details.textContent = error.message;
-  } finally { button.disabled = false; }
+  } finally { if (requestGeneration === generation) button.disabled = false; }
 }
 
 function updateFilters(environments = []) {
@@ -142,5 +171,6 @@ for (const key of ["includeArchived", "includeBranch", "includeSubagents", "list
   });
 }
 void T3Settings.ready.then(() => updateFilters());
+T3Settings.onConnectionsChanged(() => void check(true));
 document.getElementById("retry").addEventListener("click", () => void check(true));
 void check();

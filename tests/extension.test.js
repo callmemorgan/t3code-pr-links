@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
-const { parsePullRequest, threadUrl, headBranch } = require("../extension/common.js");
+const { parsePullRequest, pullRequestUrl, threadUrl, headBranch } = require("../extension/common.js");
 const extension = path.join(__dirname, "../extension");
 
 test("matches exact repository and number on all PR tabs", () => {
@@ -16,12 +16,22 @@ test("matches exact repository and number on all PR tabs", () => {
   assert.equal(threadUrl("env/a", "thread?prompt=evil"), "t3code://threads/env%2Fa/thread%3Fprompt%3Devil");
 });
 
+test("desktop PR links contain only the base repository and number", () => {
+  const pr = parsePullRequest("https://github.com/Owner/Example.repo-1/pull/42/files?prompt=foo&pr=x/y/99#hidden");
+  const link = pullRequestUrl(pr);
+  assert.equal(link, "t3code://new?pr=owner%2Fexample.repo-1%2F42");
+  assert.deepEqual([...new URL(link).searchParams], [["pr", "owner/example.repo-1/42"]]);
+  for (const invalid of [{ ...pr, repository: "x/y&prompt=oops" }, { ...pr, number: 0 }, { ...pr, number: "22" }]) {
+    assert.equal(pullRequestUrl(invalid), null);
+  }
+});
+
 function fixture(t, sendMessage, html = '<main><div id="partial-discussion-header"><h1>PR title</h1></div></main>', runtime = {}) {
   const dom = new JSDOM(html, {
     url: "https://github.com/owner/repo/pull/42", runScripts: "outside-only", pretendToBeVisual: true,
   });
   t.after(() => dom.window.close());
-  Object.defineProperty(dom.window.document, "hidden", { get: () => false });
+  Object.defineProperty(dom.window.document, "hidden", { configurable: true, get: () => false });
   dom.window.chrome = { runtime: { ...runtime, sendMessage: message => message.type === "badge" ? Promise.resolve({ ok: true }) : message.type === "getPreferences" ? Promise.resolve({ ok: true, preferences: {} }) : message.type === "updatePreferences" ? Promise.resolve({ ok: true, preferences: message.patch }) : sendMessage(message) } };
   dom.window.eval(fs.readFileSync(path.join(extension, "common.js"), "utf8"));
   dom.window.eval(fs.readFileSync(path.join(extension, "ui.js"), "utf8"));
@@ -33,11 +43,76 @@ function fixture(t, sendMessage, html = '<main><div id="partial-discussion-heade
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const response = { ok: true, threads: [{ id: "thread-1", environmentId: "env-1", title: '<img src=x onerror="alert(1)">' }] };
 
+test("PR action follows GitHub navigation without an endpoint, match count, or setup warning", async t => {
+  const dom = fixture(t, async () => ({ ok: true, linksOnly: true, environments: [] }));
+  const badges = recordBadges(dom);
+  const { document, history, Event } = dom.window;
+  await tick();
+  const action = () => document.querySelector(".t3code-pr-open");
+  assert.equal(action().href, "t3code://new?pr=owner%2Frepo%2F42");
+  assert.equal(action().parentElement.previousElementSibling.id, "partial-discussion-header");
+  assert.equal(document.querySelector("#t3code-pr-links"), null);
+  history.pushState({}, "", "/other/repo/pull/99/commits?prompt=bad");
+  dom.window.dispatchEvent(new Event("focus"));
+  await tick();
+  assert.equal(action().href, "t3code://new?pr=other%2Frepo%2F99");
+  assert.equal(document.querySelectorAll(".t3code-pr-open").length, 1);
+  history.pushState({}, "", "/other/repo/tree/Feature/foo");
+  document.body.innerHTML = branchHeader("Feature/foo");
+  dom.window.dispatchEvent(new Event("focus"));
+  await tick();
+  assert.equal(action(), null);
+  assert.equal(document.querySelector("#t3code-pr-links"), null);
+  assert.deepEqual(badges, []);
+});
+
+test("a slow preview never blocks the PR action or restores private titles after pausing", async t => {
+  let resolve;
+  const handlers = [];
+  let paused = false;
+  const dom = fixture(t, () => paused ? Promise.resolve({ ok: true, linksOnly: true }) : new Promise(done => { resolve = done; }), undefined, {
+    id: "test-id", onMessage: { addListener(fn) { handlers.push(fn); } },
+  });
+  await tick();
+  const document = dom.window.document;
+  assert.equal(document.querySelector(".t3code-pr-open").href, "t3code://new?pr=owner%2Frepo%2F42");
+  paused = true;
+  for (const handler of handlers) handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
+  await tick();
+  resolve(response);
+  await tick();
+  assert.equal(document.querySelectorAll(".t3code-pr-open").length, 1);
+  assert.equal(document.querySelector("#t3code-pr-links"), null);
+});
+
+test("hidden tabs drop previews on a connection change but look up again only when shown", async t => {
+  const handlers = [];
+  let calls = 0;
+  const dom = fixture(t, async () => { calls++; return response; }, undefined, {
+    id: "test-id", onMessage: { addListener(fn) { handlers.push(fn); } },
+  });
+  await tick();
+  const { document, Event } = dom.window;
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { get: () => hidden });
+  const before = calls;
+  for (const handler of handlers) handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
+  assert.equal(document.querySelector("#t3code-pr-links"), null);
+  for (const handler of handlers) handler({ type: "preferencesChanged", preferences: { sort: "title" } }, { id: "test-id" }, () => {});
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(calls, before);
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await tick();
+  assert.equal(calls, before + 1);
+  assert.ok(document.querySelector("#t3code-pr-links"));
+});
+
 test("adds a native link and treats thread titles as text", async t => {
   const dom = fixture(t, async () => response);
   await tick();
   const panel = dom.window.document.getElementById("t3code-pr-links");
-  assert.equal(panel.previousElementSibling.id, "partial-discussion-header");
+  assert.equal(panel.parentElement.previousElementSibling.id, "partial-discussion-header");
   assert.equal(panel.querySelector("a").getAttribute("href"), "t3code://threads/env-1/thread-1");
   assert.equal(panel.querySelector("img"), null);
   assert.ok(panel.textContent.includes(response.threads[0].title));
@@ -47,15 +122,19 @@ test("adds a native link and treats thread titles as text", async t => {
   assert.equal(dom.window.document.querySelector("#t3code-pr-links a"), link);
 });
 
-test("shows all matched threads and stays quiet on unmatched PRs", async t => {
+test("shows all matched threads and offers a desktop link if no paired computer matches", async t => {
   let data = { ok: true, threads: [...response.threads, { id: "second", environmentId: "env-2", title: "Second thread" }] };
   const dom = fixture(t, async () => data);
   await tick();
   assert.equal(dom.window.document.querySelectorAll("#t3code-pr-links a").length, 2);
+  const action = dom.window.document.querySelector(".t3code-pr-open");
+  assert.ok(action);
   data = { ok: true, threads: [] };
   dom.window.document.querySelector('[data-action="refresh"]').click();
   await tick();
   assert.equal(dom.window.document.getElementById("t3code-pr-links"), null);
+  assert.equal(dom.window.document.querySelector(".t3code-pr-open"), action);
+  assert.equal(dom.window.document.querySelector(".t3code-pr-open").href, "t3code://new?pr=owner%2Frepo%2F42");
 });
 
 test("remote match opens its own environment and identifies its computer", async t => {
@@ -76,7 +155,7 @@ test("renders in GitHub's React PR header and ignores dialog headings and sticky
   await tick();
   const panel = dom.window.document.getElementById("t3code-pr-links");
   assert.ok(panel);
-  assert.ok(panel.previousElementSibling.hasAttribute("data-has-nav"));
+  assert.ok(panel.parentElement.previousElementSibling.hasAttribute("data-has-nav"));
   assert.equal(panel.closest("dialog"), null);
 });
 
@@ -120,26 +199,39 @@ test("connection errors remain visible even without matching threads", async t =
   await tick();
   assert.ok(dom.window.document.getElementById("t3code-pr-links").textContent.includes("Local helper unavailable"));
   assert.ok(dom.window.document.querySelector('[data-action="refresh"]'));
+  assert.equal(dom.window.document.querySelector(".t3code-pr-open").href, "t3code://new?pr=owner%2Frepo%2F42");
 });
 
-test("popup context waits for an existing lookup and rejects non-popup senders", async t => {
-  let handler;
+test("popup context can reply at once, and otherwise waits for the lookup even if a connection change replaces it", async t => {
+  const handlers = [];
   let resolve;
   let calls = 0;
   const dom = fixture(t, () => { calls++; return new Promise(done => { resolve = done; }); }, undefined, {
     id: "test-id", getURL: p => `chrome-extension://test-id/${p}`,
-    onMessage: { addListener(listener) { handler = listener; } },
+    onMessage: { addListener(listener) { handlers.push(listener); } },
   });
   await tick();
+  const popup = { id: "test-id", url: "chrome-extension://test-id/popup.html" };
+  const handler = handlers.at(-1);
   assert.equal(handler({ type: "pageContext" }, { id: "test-id", url: "https://github.com" }, () => {}), false);
-  const reply = new Promise(done => {
-    assert.equal(handler({ type: "pageContext", force: true }, { id: "test-id", url: "chrome-extension://test-id/popup.html" }, done), true);
-  });
-  resolve(response);
-  const context = await reply;
-  assert.equal(context.pr.number, 42);
-  assert.equal(context.result.threads[0].id, "thread-1");
+  let now, finished;
+  assert.equal(handler({ type: "pageContext", immediate: true }, popup, value => { now = value; }), false);
+  assert.equal(now.pr.number, 42);
+  assert.equal(now.result, null);
+  assert.equal(handler({ type: "pageContext", force: true }, popup, value => { finished = value; }), true);
+  await tick();
+  assert.equal(finished, undefined);
   assert.equal(calls, 1);
+  const stale = resolve;
+  for (const listener of handlers) listener({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
+  await tick();
+  assert.equal(calls, 2);
+  stale({ ok: true, threads: [] });
+  await tick();
+  assert.equal(finished, undefined);
+  resolve(response);
+  await tick();
+  assert.equal(finished.result.threads[0].id, "thread-1");
 });
 
 test("drops stale responses after GitHub navigates to a different PR", async t => {
@@ -192,6 +284,7 @@ test("background only permits matching GitHub lookups and popup diagnostics", as
   const calls = [];
   const context = {
     URL, T3Pr: { parsePullRequest }, fetch() {}, WebSocket() {}, importScripts() {},
+    T3Settings: { onConnectionsChanged() {} },
     T3Api: { create() { return { storageReady: Promise.resolve(), async handle(request) { calls.push({ request }); return { ok: true, threads: [] }; } }; } },
     chrome: { storage: { onChanged: { addListener() {} } }, runtime: {
       id: "test-id", getURL: p => `chrome-extension://test-id/${p}`,
@@ -263,6 +356,7 @@ test("filtered PR matches remain discoverable and can be restored without anothe
   await dom.window.T3Settings.update({ includeArchived: false });
   const document = dom.window.document;
   assert.equal(document.querySelector("#t3code-pr-links a"), null);
+  assert.equal(document.querySelector(".t3code-pr-open").href, "t3code://new?pr=owner%2Frepo%2F42");
   assert.ok(document.querySelector(".t3code-pr-filter-notice").textContent.includes("1 thread hidden"));
   document.querySelector(".t3code-pr-filter-notice button").click();
   await tick();
