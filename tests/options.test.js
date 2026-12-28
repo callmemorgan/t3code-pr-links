@@ -75,6 +75,48 @@ test("pause controls follow a change from another settings tab without replacing
   assert.equal(endpoint.value, "http://localhost:7940");
 });
 
+test("the saved list follows another settings tab, even during an action, and keeps the form", async t => {
+  let onChanged, finishCheck;
+  let config = { paused: true, connections: [connection] };
+  const storage = { local: { async get() { return {}; } }, onChanged: { addListener(listener) { onChanged = listener; } } };
+  const dom = options(t, message => message.type === "status" ? new Promise(resolve => { finishCheck = resolve; }) : Promise.resolve({ ok: true, config }), undefined, storage);
+  await tick();
+  const document = dom.window.document;
+  const change = async next => { config = next; onChanged({ t3Connections: { newValue: next.connections } }, "local"); await tick(); };
+  document.querySelector(".computer button").click();
+  document.getElementById("name").value = "Half typed";
+  await change({ paused: false, connections: [] });
+  assert.equal(document.getElementById("saved").hidden, true);
+  assert.equal(document.querySelectorAll(".computer").length, 0);
+  assert.doesNotMatch(document.getElementById("status").textContent, /Previews are on/);
+  assert.equal(document.getElementById("name").value, "Half typed");
+  assert.equal(document.getElementById("cancel-edit").hidden, true);
+  assert.equal(document.getElementById("save").textContent, "Connect");
+  await change({ paused: false, connections: [connection] });
+  assert.match(document.getElementById("computers").textContent, /My T3/);
+  document.getElementById("test").click();
+  await change({ paused: false, connections: [connection, { ...connection, id: "two", name: "Second" }] });
+  assert.doesNotMatch(document.getElementById("computers").textContent, /Second/);
+  finishCheck({ ok: true, environments: [] });
+  await tick();
+  assert.match(document.getElementById("computers").textContent, /Second/);
+  assert.equal(document.getElementById("test").disabled, false);
+});
+
+test("a tab's own change keeps its own message when storage reports it", async t => {
+  let onChanged;
+  let saved = [connection];
+  const storage = { local: { async get() { return {}; } }, onChanged: { addListener(listener) { onChanged = listener; } } };
+  const dom = options(t, async message => {
+    if (message.type === "removeConnection") { saved = []; onChanged({ t3Connections: { newValue: saved } }, "local"); }
+    return { ok: true, config: { connections: saved } };
+  }, undefined, storage);
+  await tick();
+  dom.window.document.querySelectorAll(".computer button")[1].click();
+  await tick();
+  assert.match(dom.window.document.getElementById("status").textContent, /Connection removed/);
+});
+
 test("optional setup requests only the selected endpoint and clears the pairing code on success", async t => {
   const messages = [], grants = [];
   let saved = [];
@@ -114,12 +156,13 @@ test("permission denial and pairing failure preserve the unsaved endpoint", asyn
   submit(dom);
   await tick();
   assert.equal(requests.length, 1);
-  assert.match(document.getElementById("status").textContent, /not granted/);
+  assert.match(document.getElementById("form-status").textContent, /not granted/);
+  assert.ok(document.getElementById("settings-form").contains(document.getElementById("form-status")));
   granted = true;
   submit(dom);
   await tick();
   assert.equal(document.getElementById("endpoint").value, "http://localhost:7940");
-  assert.equal(document.getElementById("status").textContent, "Pairing code expired");
+  assert.equal(document.getElementById("form-status").textContent, "Pairing code expired");
   assert.equal(document.getElementById("save").disabled, false);
 });
 
@@ -159,11 +202,11 @@ test("new endpoints require a code and invalid URIs never request site access", 
   await tick();
   submit(dom);
   assert.equal(permissionCalls, 0);
-  assert.match(dom.window.document.getElementById("status").textContent, /pairing code/);
+  assert.match(dom.window.document.getElementById("form-status").textContent, /pairing code.*Sharing & access/);
   dom.window.document.getElementById("endpoint").value = "http://user:secret@localhost:3773";
   submit(dom);
   assert.equal(permissionCalls, 0);
-  assert.match(dom.window.document.getElementById("status").textContent, /without credentials/);
+  assert.match(dom.window.document.getElementById("form-status").textContent, /without credentials/);
 });
 
 test("stored token remains usable when API verification fails after pairing", async t => {

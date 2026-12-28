@@ -24,7 +24,7 @@
     <label for="endpoint">Endpoint URI or MCP URL</label><input id="endpoint" type="url" required maxlength="2048" value="http://127.0.0.1:3773" placeholder="http://127.0.0.1:3773" aria-describedby="endpoint-hint" disabled>
     <p id="endpoint-hint" class="hint">Use the server address shown in T3. For MCP, paste a URL ending in <code>/mcp</code>. Direct previews use T3’s HTTP and WebSocket APIs.</p>
     <div id="mcp-options" hidden>
-      <p class="hint">MCP finds explicit PR links on active threads, including linked machines. It requires the optional Python native messaging helper on macOS or Linux. Approve read-only access in the browser.</p>
+      <p class="hint">MCP finds explicit PR links on active threads, including linked machines. It requires the optional Python native messaging helper on macOS or Linux. Install it with <code>python3 scripts/install_mcp.py</code> from the <a href="https://github.com/callmemorgan/t3code-pr-links#optional-mcp-connection" target="_blank" rel="noopener">extension repository</a>. Approve read-only access in the browser.</p>
       <label><input type="checkbox" id="linked"> Include machines linked in T3</label>
       <label id="renew-label" hidden><input type="checkbox" id="renew"> Sign in again</label>
     </div>
@@ -32,6 +32,7 @@
     <p id="pairing-hint" class="hint">The extension requests read-only thread access. A fresh code is required for a new direct endpoint or to renew access.</p>
     <label for="name">Display name <span class="hint">(optional)</span></label><input id="name" maxlength="200" placeholder="This computer" disabled>
     <div class="actions"><button id="save" type="submit" disabled>Connect</button><button id="cancel-edit" type="button" hidden>Cancel edit</button></div>
+    <p id="form-status" role="status"></p>
   </form>
   <p class="hint">Chrome will ask for site access for direct connections or native messaging for MCP. Tokens are saved in this Chrome profile. Removing a connection forgets its token. You can also revoke the client in T3’s settings.</p>
   </details>

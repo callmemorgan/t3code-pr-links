@@ -1,14 +1,14 @@
-async function currentPage(force) {
+async function askTab(message) {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) return null;
-    let context = await chrome.tabs.sendMessage(tab.id, { type: "pageContext", force });
-    if (!context?.pr && !context?.branch) {
-      try { context = await chrome.tabs.sendMessage(tab.id, { type: "listContext", force }) || context; } catch { /* Keep repository context if available. */ }
-    }
-    if (!context?.pr && !context?.branch && !context?.repository && !context?.list) return null;
-    return context;
+    return tab?.id ? await chrome.tabs.sendMessage(tab.id, message) : null;
   } catch { return null; }
+}
+// PR and branch pages reply at once with any earlier result. Lists wait for their lookup.
+async function currentPage(force) {
+  let context = await askTab({ type: "pageContext", immediate: true });
+  if (context && !context.pr && !context.branch) context = await askTab({ type: "listContext", force }) || context;
+  return context?.pr || context?.branch || context?.repository || context?.list ? context : null;
 }
 
 const installedVersion = chrome.runtime.getManifest?.().version;
@@ -27,8 +27,10 @@ function showContext(context, linksOnly) {
   document.getElementById("context-previews").hidden = linksOnly;
   const container = document.getElementById("threads");
   container.replaceChildren();
+  // Keep an unchanged link in place so a finished lookup cannot take its focus or a click.
   const opener = document.getElementById("open-pr");
-  opener.replaceChildren();
+  const action = context?.pr ? T3Ui.openPullRequest(document, context.pr) : null;
+  if (opener.firstElementChild?.href !== action?.href) opener.replaceChildren(...(action ? [action] : []));
   if (!context) return;
   const title = document.getElementById("context-title");
   const repository = context.pr?.repository || context.branch?.repository || context.repository;
@@ -72,7 +74,6 @@ function showContext(context, linksOnly) {
       if (row) container.append(row);
     }
   }
-  if (context.pr) opener.append(T3Ui.openPullRequest(document, context.pr));
   document.getElementById("empty").hidden = shown > 0 || !context.result?.ok;
   document.getElementById("empty").textContent = allThreads.length && !shown
     ? "Matching threads are hidden by your display filters." : "No matching T3 threads on the computers checked.";
@@ -93,14 +94,19 @@ async function check(force = false) {
   details.title = "";
   try {
     await T3Settings.ready;
-    const context = await currentPage(force);
-    // Show the page before the status check, which can wait on unreachable servers.
-    const mode = context?.result || await chrome.runtime.sendMessage({ type: "previewMode" });
+    let context = await currentPage(force);
+    const mode = await chrome.runtime.sendMessage({ type: "previewMode" });
     if (requestGeneration !== generation) return;
-    const linksOnly = mode?.linksOnly === true;
+    // Show the page before the lookup or status check, which can wait on unreachable servers.
+    showContext(context, mode?.linksOnly === true);
+    let response = mode;
+    if (!mode?.linksOnly) {
+      if (context?.pr || context?.branch) context = await askTab({ type: "pageContext", force }) || { ...context, result: null };
+      response = context?.result || await chrome.runtime.sendMessage({ type: "status" });
+    }
+    if (requestGeneration !== generation) return;
+    const linksOnly = response?.linksOnly === true;
     const shown = showContext(context, linksOnly);
-    const response = context?.result || linksOnly ? mode : await chrome.runtime.sendMessage({ type: "status" });
-    if (requestGeneration !== generation) return;
     const connect = document.getElementById("connect-link");
     connect.hidden = !linksOnly && response?.ok === true;
     connect.textContent = response?.paused ? "Manage paused previews →" : linksOnly ? "Set up optional thread previews →" : "Check preview connections →";

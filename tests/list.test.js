@@ -41,6 +41,26 @@ test("unpaired lists offer PR actions that follow reused rows, respect settings 
   assert.deepEqual(actions().map(a => a.href), ["t3code://threads/mini/t1", "t3code://new?pr=owner%2Frepo%2F43"]);
 });
 
+test("hidden lists wait until shown to look up after connection and preference changes", async t => {
+  const handlers = [];
+  let calls = 0;
+  const dom = list(t, async () => { calls++; return { ok: true, matches: {} }; }, { id: "test-id", onMessage: { addListener(fn) { handlers.push(fn); } } });
+  await tick();
+  const { document, Event } = dom.window;
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { get: () => hidden });
+  const before = calls;
+  for (const message of [{ type: "connectionsChanged" }, { type: "preferencesChanged", preferences: { sort: "title" } }]) {
+    for (const handler of handlers) handler(message, { id: "test-id" }, () => {});
+  }
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(calls, before);
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await tick();
+  assert.equal(calls, before + 1);
+});
+
 test("PR list batches lookup and adds a direct thread link only beside matching titles", async t => {
   const requests = [];
   const dom = list(t, async message => { requests.push(message); return { ok: true, matches: { "owner/repo#42": [{ ...thread, branch: "private/branch" }], "owner/repo#43": [] } }; });

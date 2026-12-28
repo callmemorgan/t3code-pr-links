@@ -5,8 +5,8 @@ main { max-width: 660px; }
 .intro h2 { margin: 0; }
 #pair { margin-top: 20px; }
 #pair summary { cursor: pointer; font-weight: 600; color: light-dark(#6633bc, #c4a7fa); }
-#status { margin-top: 12px; }
-#status:empty { display: none; }
+#status, #form-status { margin-top: 12px; font-weight: 600; }
+#status:empty, #form-status:empty { display: none; }
 #test:disabled { cursor: default; }
 #settings-form > label:not(:first-child) { margin-top: 18px; }
 .computer { border: 1px solid light-dark(#ded5e8, #44394e); border-radius: 8px; padding: 18px; margin: 15px 0; }

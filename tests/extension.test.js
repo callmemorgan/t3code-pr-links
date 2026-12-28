@@ -98,6 +98,7 @@ test("hidden tabs drop previews on a connection change but look up again only wh
   const before = calls;
   for (const handler of handlers) handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
   assert.equal(document.querySelector("#t3code-pr-links"), null);
+  for (const handler of handlers) handler({ type: "preferencesChanged", preferences: { sort: "title" } }, { id: "test-id" }, () => {});
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(calls, before);
   hidden = false;
@@ -201,24 +202,36 @@ test("connection errors remain visible even without matching threads", async t =
   assert.equal(dom.window.document.querySelector(".t3code-pr-open").href, "t3code://new?pr=owner%2Frepo%2F42");
 });
 
-test("popup context responds before an existing preview lookup finishes", async t => {
-  let handler;
+test("popup context can reply at once, and otherwise waits for the lookup even if a connection change replaces it", async t => {
+  const handlers = [];
   let resolve;
   let calls = 0;
   const dom = fixture(t, () => { calls++; return new Promise(done => { resolve = done; }); }, undefined, {
     id: "test-id", getURL: p => `chrome-extension://test-id/${p}`,
-    onMessage: { addListener(listener) { handler = listener; } },
+    onMessage: { addListener(listener) { handlers.push(listener); } },
   });
   await tick();
+  const popup = { id: "test-id", url: "chrome-extension://test-id/popup.html" };
+  const handler = handlers.at(-1);
   assert.equal(handler({ type: "pageContext" }, { id: "test-id", url: "https://github.com" }, () => {}), false);
-  let context;
-  assert.equal(handler({ type: "pageContext", force: true }, { id: "test-id", url: "chrome-extension://test-id/popup.html" }, value => { context = value; }), false);
+  let now, finished;
+  assert.equal(handler({ type: "pageContext", immediate: true }, popup, value => { now = value; }), false);
+  assert.equal(now.pr.number, 42);
+  assert.equal(now.result, null);
+  assert.equal(handler({ type: "pageContext", force: true }, popup, value => { finished = value; }), true);
   await tick();
-  assert.equal(context.pr.number, 42);
-  assert.equal(context.result, null);
+  assert.equal(finished, undefined);
   assert.equal(calls, 1);
+  const stale = resolve;
+  for (const listener of handlers) listener({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
+  await tick();
+  assert.equal(calls, 2);
+  stale({ ok: true, threads: [] });
+  await tick();
+  assert.equal(finished, undefined);
   resolve(response);
   await tick();
+  assert.equal(finished.result.threads[0].id, "thread-1");
 });
 
 test("drops stale responses after GitHub navigates to a different PR", async t => {

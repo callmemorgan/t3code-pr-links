@@ -36,7 +36,9 @@ function render() {
   container.replaceChildren();
   document.getElementById("filter-notice").hidden = true;
   document.getElementById("export").disabled = !result?.ok || !shownThreads().length;
-  document.getElementById("preview-results").hidden = !result || result.linksOnly === true;
+  // Keep the filters in place while a repeat lookup runs or if it fails.
+  if (result) document.getElementById("preview-results").hidden = result.linksOnly === true;
+  document.getElementById("count").textContent = "";
   if (!result || result.linksOnly) return;
   const all = result.threads || [];
   const threads = shownThreads();
@@ -210,6 +212,7 @@ T3Settings.onConnectionsChanged(() => {
   activeQuery = null;
   result = null;
   render();
+  document.getElementById("preview-results").hidden = true;
   document.getElementById("load").disabled = false;
   document.getElementById("coverage").textContent = "";
   document.getElementById("status").textContent = "Preview settings changed. Search again to update results.";

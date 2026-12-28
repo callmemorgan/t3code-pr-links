@@ -177,30 +177,38 @@
   chrome.runtime.onMessage?.addListener((message, sender, sendResponse) => {
     if (message?.type !== "pageContext" || sender.id !== chrome.runtime.id
         || sender.url !== chrome.runtime.getURL("popup.html")) return false;
-    const context = pageContext();
-    sendResponse({ pr: context.pr, head: context.head, branch: context.branch,
-      repository: context.repository,
-      result: queryFor(context) === currentQuery ? result : null, lastChecked });
-    // The popup gets its desktop action immediately. Optional preview data can
-    // continue loading after the response returns.
-    void (inFlight && pendingLookup ? pendingLookup : sync(message.force === true)).catch(() => {});
-    return false;
+    const reply = () => {
+      const context = pageContext();
+      sendResponse({ pr: context.pr, head: context.head, branch: context.branch,
+        repository: context.repository,
+        result: queryFor(context) === currentQuery ? result : null, lastChecked });
+    };
+    // The popup asks for what is known now so its desktop action never waits,
+    // then asks again for the finished lookup.
+    if (message.immediate === true) { reply(); return false; }
+    void (async () => {
+      if (!inFlight) await sync(message.force === true);
+      // A connection change can replace the lookup while this waits for it.
+      while (inFlight && pendingLookup) await pendingLookup;
+    })().catch(() => {}).then(reply);
+    return true;
   });
 
+  // Hidden tabs sync when shown, so a settings change does not query T3 from every open tab.
+  function syncIfVisible() { if (!document.hidden) void sync(); }
   function schedule() {
     if (scheduled) return;
     scheduled = true;
-    // Hidden tabs sync when shown, so a settings change does not query T3 from every open tab.
-    setTimeout(() => { scheduled = false; if (!document.hidden) void sync(); }, 100);
+    setTimeout(() => { scheduled = false; syncIfVisible(); }, 100);
   }
 
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
   for (const event of ["turbo:load", "turbo:render", "pjax:end", "popstate"]) {
     window.addEventListener(event, schedule);
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) void sync(); });
+  document.addEventListener("visibilitychange", syncIfVisible);
   window.addEventListener("focus", () => void sync());
-  T3Settings.subscribe(() => { render(); void sync(); });
-  T3Settings.onConnectionsChanged(() => { reset(); if (!document.hidden) void sync(); });
+  T3Settings.subscribe(() => { render(); syncIfVisible(); });
+  T3Settings.onConnectionsChanged(() => { reset(); syncIfVisible(); });
   void sync();
 })();

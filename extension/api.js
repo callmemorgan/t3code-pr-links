@@ -261,7 +261,7 @@
           token = result.access_token;
           expiresAt = new Date(now() + result.expires_in * 1000).toISOString();
         } else {
-          if (!existing || existing.endpoint !== endpoint || existing.environmentId !== data.environmentId) throw new Error("Enter a pairing code from T3 Code's Connections settings.");
+          if (!existing || existing.endpoint !== endpoint || existing.environmentId !== data.environmentId) throw new Error("Enter a pairing code from T3 Code’s Settings → Sharing & access.");
           ({ token, expiresAt } = existing);
         }
         const connection = { id: existing?.id || crypto.randomUUID(), name: displayName,

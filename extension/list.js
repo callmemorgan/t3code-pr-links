@@ -144,11 +144,12 @@
     return true;
   });
 
+  // Hidden tabs sync when shown, so a settings change does not query T3 from every open tab.
+  function syncIfVisible() { if (!document.hidden) void sync(); }
   function schedule() {
     if (scheduled) return;
     scheduled = true;
-    // Hidden tabs sync when shown, so a settings change does not query T3 from every open tab.
-    setTimeout(() => { scheduled = false; if (!document.hidden) void sync(); }, 100);
+    setTimeout(() => { scheduled = false; syncIfVisible(); }, 100);
   }
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
   for (const event of ["turbo:load", "turbo:render", "pjax:end", "popstate"]) window.addEventListener(event, schedule);
@@ -161,8 +162,8 @@
     for (const badge of openMenus()) { badge.open = false; badge.querySelector("summary")?.focus(); }
   });
   window.addEventListener("focus", () => void sync());
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) void sync(); });
-  T3Settings.subscribe(() => void sync());
-  T3Settings.onConnectionsChanged(() => { reset(); if (!document.hidden) void sync(); });
+  document.addEventListener("visibilitychange", syncIfVisible);
+  T3Settings.subscribe(syncIfVisible);
+  T3Settings.onConnectionsChanged(() => { reset(); syncIfVisible(); });
   void sync();
 })();

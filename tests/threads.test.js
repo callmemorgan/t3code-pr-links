@@ -294,6 +294,28 @@ test("branch lookups keep Unicode spaces that Git allows and trim only ASCII whi
   assert.equal(document.getElementById("branch").value, "Feature/foo　");
 });
 
+test("filters stay in place while a lookup repeats and after it fails", async t => {
+  let settle;
+  let calls = 0;
+  const rows = { ok: true, threads: [{ id: "work", environmentId: "env", title: "Work", matchType: "branch" }] };
+  const dom = browser(t, () => calls++ ? new Promise((resolve, reject) => { settle = { resolve, reject }; }) : Promise.resolve(rows), "?repository=owner%2Frepo&branch=work");
+  await tick();
+  const { document, Event } = dom.window;
+  const results = document.getElementById("preview-results");
+  const live = document.getElementById("liveBranches");
+  assert.equal(results.hidden, false);
+  live.checked = !live.checked;
+  live.dispatchEvent(new Event("change"));
+  await tick();
+  assert.equal(calls, 2);
+  assert.equal(results.hidden, false);
+  assert.equal(document.getElementById("count").textContent, "");
+  settle.reject(new Error("offline"));
+  await tick();
+  assert.equal(results.hidden, false);
+  assert.match(document.getElementById("status").textContent, /unavailable/);
+});
+
 test("changing preview connections clears open results and discards pending metadata", async t => {
   let changed, resolve;
   const storage = { onChanged: { addListener(fn) { changed = fn; } } };
