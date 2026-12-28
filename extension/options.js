@@ -9,8 +9,18 @@ const pair = document.getElementById("pair");
 const pause = document.getElementById("pause");
 if (location.hash === "#pair") pair.open = true;
 
+function updateMode() {
+  let native = false;
+  try { native = T3Api.isMcp(T3Api.normalizeEndpoint(document.getElementById("endpoint").value)); } catch {}
+  document.getElementById("mcp-options").hidden = !native;
+  document.getElementById("renew-label").hidden = !editingId;
+  for (const el of document.querySelectorAll('#direct-instructions, label[for="pairing-code"], #pairing-code, #pairing-hint')) el.hidden = native;
+  return native;
+}
+document.getElementById("endpoint").addEventListener("input", updateMode);
 function updateControls() {
-  for (const id of ["save", "test", "endpoint", "pairing-code", "name", "cancel-edit"]) document.getElementById(id).disabled = !loaded || busy;
+  updateMode();
+  for (const id of ["save", "test", "endpoint", "pairing-code", "name", "linked", "renew", "cancel-edit"]) document.getElementById(id).disabled = !loaded || busy;
   document.querySelectorAll(".computer button").forEach(button => { button.disabled = busy; });
   pause.disabled = !loaded || busy || !saved.length;
   document.getElementById("test").disabled = pause.disabled || paused;
@@ -18,6 +28,7 @@ function updateControls() {
 }
 function resetForm() {
   editingId = null;
+  document.getElementById("linked").checked = document.getElementById("renew").checked = false;
   document.getElementById("endpoint").value = "http://127.0.0.1:3773";
   document.getElementById("pairing-code").value = "";
   document.getElementById("name").value = "";
@@ -36,6 +47,7 @@ function showConfig(config) {
   pause.textContent = paused ? "Resume previews" : "Pause previews";
   document.getElementById("connections").replaceChildren();
   computerContainer.replaceChildren();
+  if (!saved.length) computerContainer.append(T3Ui.element(document, "p", "hint", "No connections yet. Enter a server address or MCP URL above."));
   for (const connection of saved) {
     const row = T3Ui.element(document, "article", "computer");
     row.append(T3Ui.element(document, "h3", "", connection.name));
@@ -47,11 +59,13 @@ function showConfig(config) {
     edit.addEventListener("click", () => {
       editingId = connection.id;
       pair.open = true;
+      document.getElementById("linked").checked = Boolean(connection.linked);
+      document.getElementById("renew").checked = false;
       document.getElementById("endpoint").value = connection.endpoint;
       document.getElementById("name").value = connection.name;
       document.getElementById("pairing-code").value = "";
       document.getElementById("cancel-edit").hidden = false;
-      status.textContent = "Paste a fresh pairing code to renew access, or leave it blank to keep the existing pairing at this endpoint.";
+      status.textContent = T3Api.isMcp(connection.endpoint) ? "Select Sign in again to renew MCP access." : "Paste a fresh pairing code to renew access, or leave it blank to keep the existing pairing at this endpoint.";
       updateControls();
       document.getElementById("endpoint").focus();
     });
@@ -101,8 +115,9 @@ document.getElementById("settings-form").addEventListener("submit", async event 
   let endpoint;
   try { endpoint = T3Api.normalizeEndpoint(document.getElementById("endpoint").value); }
   catch (error) { status.textContent = error.message; return; }
-  const pairingCode = document.getElementById("pairing-code").value.trim();
-  if (!pairingCode && (!editingId || saved.find(connection => connection.id === editingId)?.endpoint !== endpoint)) {
+  const native = updateMode();
+  const pairingCode = native ? "" : document.getElementById("pairing-code").value.trim();
+  if (!native && !pairingCode && (!editingId || saved.find(connection => connection.id === editingId)?.endpoint !== endpoint)) {
     status.textContent = "Enter a pairing code from T3 Code’s Connections settings.";
     document.getElementById("pairing-code").focus();
     return;
@@ -111,10 +126,12 @@ document.getElementById("settings-form").addEventListener("submit", async event 
   updateControls();
   status.textContent = "Connecting to T3 Code…";
   try {
-    // Must happen in this user gesture; request only the chosen endpoint's site.
-    const allowed = await chrome.permissions.request({ origins: [T3Api.permissionOrigin(endpoint)] });
+    // Must happen in this user gesture; request only the selected transport permission.
+    const allowed = await chrome.permissions.request(native ? { permissions: ["nativeMessaging"] } : { origins: [T3Api.permissionOrigin(endpoint)] });
     if (!allowed) throw new Error("Endpoint access was not granted. Click Connect to try again.");
-    const response = await request({ type: "saveConfig", config: { id: editingId, endpoint, pairingCode, name: document.getElementById("name").value.trim() } });
+    if (native) status.textContent = "Connecting to MCP… If prompted, approve read-only access in your browser.";
+    const response = await request({ type: "saveConfig", config: { id: editingId, endpoint, pairingCode,
+      ...(native ? { linked: document.getElementById("linked").checked, renew: document.getElementById("renew").checked } : {}), name: document.getElementById("name").value.trim() } });
     document.getElementById("pairing-code").value = "";
     showConfig((await request({ type: "getConfig" })).config);
     resetForm();

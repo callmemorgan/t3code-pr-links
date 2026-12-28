@@ -9,7 +9,7 @@
     <a href="https://github.com/pulls" target="_blank" rel="noopener">Go to GitHub pull requests ↗</a>
   </section>
   <h2>Thread previews <span class="hint">(optional)</span></h2>
-  <p>Pair a server to see matching thread titles, archived threads and branches in Chrome. Each server previews one computer. Opening a PR in T3 works without pairing.</p>
+  <p>Pair a server to see matching thread titles and computer names in Chrome. Direct connections also support archived threads and branch checks. MCP previews can include machines linked in T3.</p>
   <p id="status" role="status">Loading connections…</p>
   <button id="reload-config" type="button" hidden>Retry loading connections</button>
   <section id="saved" aria-label="Saved connections" hidden>
@@ -19,16 +19,21 @@
   </section>
   <details id="pair">
   <summary>Pair a T3 server</summary>
-  <p>In T3’s <strong>Settings → Sharing &amp; access</strong>, create a pairing code with permission to read threads. Older versions call this <strong>Connections → Authorized clients</strong>.</p>
+  <p id="direct-instructions" class="hint">For a direct connection, in T3’s <strong>Settings → Sharing &amp; access</strong>, create a pairing code with permission to read threads. Older versions call this <strong>Connections → Authorized clients</strong>.</p>
   <form id="settings-form">
-    <label for="endpoint">Endpoint URI</label><input id="endpoint" type="url" required maxlength="2048" value="http://127.0.0.1:3773" placeholder="http://127.0.0.1:3773" aria-describedby="endpoint-hint" disabled>
-    <p id="endpoint-hint" class="hint">Use your preferred local or remote T3 server address. The desktop app usually starts on port 3773; use the port shown in T3 if it differs. Use HTTPS for remote servers.</p>
+    <label for="endpoint">Endpoint URI or MCP URL</label><input id="endpoint" type="url" required maxlength="2048" value="http://127.0.0.1:3773" placeholder="http://127.0.0.1:3773" aria-describedby="endpoint-hint" disabled>
+    <p id="endpoint-hint" class="hint">Use the server address shown in T3. For MCP, paste a URL ending in <code>/mcp</code>. Direct previews use T3’s HTTP and WebSocket APIs.</p>
+    <div id="mcp-options" hidden>
+      <p class="hint">MCP finds explicit PR links on active threads, including linked machines. It requires the optional Python native messaging helper on macOS or Linux. Approve read-only access in the browser.</p>
+      <label><input type="checkbox" id="linked"> Include machines linked in T3</label>
+      <label id="renew-label" hidden><input type="checkbox" id="renew"> Sign in again</label>
+    </div>
     <label for="pairing-code">Pairing code</label><input id="pairing-code" type="password" maxlength="8192" autocomplete="off" spellcheck="false" aria-describedby="pairing-hint" disabled>
-    <p id="pairing-hint" class="hint">The extension requests read-only thread access. A fresh code is required for a new endpoint or to renew an expired connection.</p>
+    <p id="pairing-hint" class="hint">The extension requests read-only thread access. A fresh code is required for a new direct endpoint or to renew access.</p>
     <label for="name">Display name <span class="hint">(optional)</span></label><input id="name" maxlength="200" placeholder="This computer" disabled>
     <div class="actions"><button id="save" type="submit" disabled>Connect</button><button id="cancel-edit" type="button" hidden>Cancel edit</button></div>
   </form>
-  <p class="hint">Chrome will ask for access to the endpoint you choose. Your access token stays in this Chrome profile. Removing a connection forgets that token. You can also revoke the client in T3’s settings.</p>
+  <p class="hint">Chrome will ask for site access for direct connections or native messaging for MCP. Tokens are saved in this Chrome profile. Removing a connection forgets its token. You can also revoke the client in T3’s settings.</p>
   </details>
 </main><script src="common.js"></script><script src="ui.js"></script><script src="api.js"></script><script src="options.js"></script></body>
 </html>

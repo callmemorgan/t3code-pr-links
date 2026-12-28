@@ -13,6 +13,8 @@ When you click **Open in T3 Code** on a PR, Chrome passes the GitHub repository 
 
 For optional previews, the extension communicates directly with the endpoints you configure using HTTP and WebSocket APIs. A local endpoint keeps this traffic on your computer. A remote endpoint sends API requests to that server and returns results to your browser; use HTTPS to encrypt remote traffic. Requests include your paired access token or a short-lived WebSocket ticket.
 
+In optional MCP mode, Chrome starts a local native messaging host. The helper registers with the selected server, opens a browser sign-in and briefly listens on loopback for the OAuth callback. It receives the MCP token from Chrome for later requests and does not save it to disk. It reads server identity, active thread summaries and linked PR metadata. If you enable linked machines, T3 also lists its links and forwards read requests to those environments. The helper sends thread IDs, titles, timestamps, environment identifiers, labels and PR links to the extension. GitHub page URLs and lookup queries are not sent to the helper. No messages are requested.
+
 With previews enabled, GitHub content scripts receive matching thread results and display preferences. The extension inserts thread titles, computer names, and links into GitHub pages. Endpoint credentials stay in the extension’s own contexts and are never sent to GitHub pages. No requests go to a developer-operated server or analytics service.
 
 ## What is stored
@@ -22,6 +24,7 @@ Chrome local storage holds display preferences. If you pair servers, it also hol
 Pairing requests `orchestration:read` access. The supplied pairing code is used to obtain a token and is not saved. Lookup results are held temporarily in memory; they are not persisted. **Export shown links** saves the selected results to a JSON file only when you request an export.
 
 Pausing previews stops new lookups and retains your saved connections and site permissions. Removing a saved connection deletes its token from the extension and removes Chrome's access to that endpoint's site when no other saved connection uses it. Revoking the authorized client in T3 invalidates server access. Uninstalling the extension removes its Chrome storage. If you installed the native helper used by older versions, `python3 scripts/install.py --uninstall` removes that helper and its configuration; versions 2.0.0 and later do not use it.
+The optional MCP helper is separate and can be removed with `python3 scripts/install_mcp.py --uninstall`.
 
 ## Changes and contact
 
