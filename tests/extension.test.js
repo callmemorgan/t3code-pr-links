@@ -31,7 +31,7 @@ function fixture(t, sendMessage, html = '<main><div id="partial-discussion-heade
     url: "https://github.com/owner/repo/pull/42", runScripts: "outside-only", pretendToBeVisual: true,
   });
   t.after(() => dom.window.close());
-  Object.defineProperty(dom.window.document, "hidden", { get: () => false });
+  Object.defineProperty(dom.window.document, "hidden", { configurable: true, get: () => false });
   dom.window.chrome = { runtime: { ...runtime, sendMessage: message => message.type === "badge" ? Promise.resolve({ ok: true }) : message.type === "getPreferences" ? Promise.resolve({ ok: true, preferences: {} }) : message.type === "updatePreferences" ? Promise.resolve({ ok: true, preferences: message.patch }) : sendMessage(message) } };
   dom.window.eval(fs.readFileSync(path.join(extension, "common.js"), "utf8"));
   dom.window.eval(fs.readFileSync(path.join(extension, "ui.js"), "utf8"));
@@ -67,21 +67,44 @@ test("PR action follows GitHub navigation without an endpoint, match count, or s
 });
 
 test("a slow preview never blocks the PR action or restores private titles after pausing", async t => {
-  let handler, resolve;
+  let resolve;
+  const handlers = [];
   let paused = false;
   const dom = fixture(t, () => paused ? Promise.resolve({ ok: true, linksOnly: true }) : new Promise(done => { resolve = done; }), undefined, {
-    id: "test-id", onMessage: { addListener(fn) { handler = fn; } },
+    id: "test-id", onMessage: { addListener(fn) { handlers.push(fn); } },
   });
   await tick();
   const document = dom.window.document;
   assert.equal(document.querySelector(".t3code-pr-open").href, "t3code://new?pr=owner%2Frepo%2F42");
   paused = true;
-  handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
+  for (const handler of handlers) handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
   await tick();
   resolve(response);
   await tick();
   assert.equal(document.querySelectorAll(".t3code-pr-open").length, 1);
   assert.equal(document.querySelector("#t3code-pr-links"), null);
+});
+
+test("hidden tabs drop previews on a connection change but look up again only when shown", async t => {
+  const handlers = [];
+  let calls = 0;
+  const dom = fixture(t, async () => { calls++; return response; }, undefined, {
+    id: "test-id", onMessage: { addListener(fn) { handlers.push(fn); } },
+  });
+  await tick();
+  const { document, Event } = dom.window;
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { get: () => hidden });
+  const before = calls;
+  for (const handler of handlers) handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
+  assert.equal(document.querySelector("#t3code-pr-links"), null);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(calls, before);
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await tick();
+  assert.equal(calls, before + 1);
+  assert.ok(document.querySelector("#t3code-pr-links"));
 });
 
 test("adds a native link and treats thread titles as text", async t => {
@@ -248,6 +271,7 @@ test("background only permits matching GitHub lookups and popup diagnostics", as
   const calls = [];
   const context = {
     URL, T3Pr: { parsePullRequest }, fetch() {}, WebSocket() {}, importScripts() {},
+    T3Settings: { onConnectionsChanged() {} },
     T3Api: { create() { return { storageReady: Promise.resolve(), async handle(request) { calls.push({ request }); return { ok: true, threads: [] }; } }; } },
     chrome: { storage: { onChanged: { addListener() {} } }, runtime: {
       id: "test-id", getURL: p => `chrome-extension://test-id/${p}`,

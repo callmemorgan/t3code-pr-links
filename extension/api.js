@@ -418,6 +418,7 @@
       const saved = await connections();
       // Opening a PR in the desktop app needs no metadata or server access.
       if (!saved.length || await previewsPaused()) return { ok: true, linksOnly: true, paused: saved.length > 0, environments: [] };
+      if (input.type === "previewMode") return { ok: true };
       const results = await Promise.all(saved.map(async connection => {
         try { return { connection, result: await lookup(connection, input) }; }
         catch (error) { return { connection, error: error.message }; }
@@ -459,7 +460,6 @@
         if (input.type === "setPreviewsPaused") return await mutate(async () => {
           if (!(await connections()).length) throw new Error("No saved connections. Reload Settings.");
           await chrome.storage.local.set({ [PAUSED]: input.paused });
-          snapshots.clear();
           return { ok: true };
         });
         if (input.type === "saveConfig") return await connect(input.config);

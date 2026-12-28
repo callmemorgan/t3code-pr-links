@@ -41,6 +41,7 @@ MOCK = r'''
       if(message.type==="getPreferences") return {ok:true,preferences};
       if(message.type==="updatePreferences") {preferences=message.patch;return {ok:true,preferences};}
       if(!config.connections.length || config.paused) return {...linksOnly,paused:config.paused};
+      if(message.type==="previewMode") return {ok:true};
       if(message.type==="checkoutLookup") return {ok:true,threads:[{id:message.threadId,environmentId:message.environmentId,checkout:{state:"branch",branch:threads[0].branch,matchesRecorded:true}}]};
       if(message.type==="status") return {ok:true,threadCount:3,environments};
       if(message.type==="lookup") return match("linked");

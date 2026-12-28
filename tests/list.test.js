@@ -17,9 +17,9 @@ function list(t, sendMessage, runtime = {}) {
 }
 
 test("unpaired lists offer PR actions that follow reused rows, respect settings and never imply a match", async t => {
-  let handler;
+  const handlers = [];
   let result = { ok: true, linksOnly: true, environments: [] };
-  const dom = list(t, async () => result, { id: "test-id", onMessage: { addListener(fn) { handler = fn; } } });
+  const dom = list(t, async () => result, { id: "test-id", onMessage: { addListener(fn) { handlers.push(fn); } } });
   const { document } = dom.window;
   document.querySelector("ul").insertAdjacentHTML("beforeend", '<li><h3><a href="/a/b/issues/1">Issue</a></h3></li>');
   const actions = () => [...document.querySelectorAll(".t3code-pr-list-open, .t3code-pr-list-badge")];
@@ -36,7 +36,7 @@ test("unpaired lists offer PR actions that follow reused rows, respect settings 
   await dom.window.T3Settings.update({ listBadges: true });
   await tick();
   result = { ok: true, matches: { "owner/repo#44": [thread] }, environments: [{ name: "Offline", ok: false }] };
-  handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
+  for (const handler of handlers) handler({ type: "connectionsChanged" }, { id: "test-id" }, () => {});
   await tick();
   assert.deepEqual(actions().map(a => a.href), ["t3code://threads/mini/t1", "t3code://new?pr=owner%2Frepo%2F43"]);
 });

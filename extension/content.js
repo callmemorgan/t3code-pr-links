@@ -32,6 +32,13 @@
     if (actions.previousElementSibling !== anchor) anchor.insertAdjacentElement("afterend", actions);
     return actions;
   }
+  function reset() {
+    generation++;
+    result = null;
+    inFlight = false;
+    removePanel();
+    globalThis.T3Badge?.clear("pr", "branch");
+  }
   function queryFor(context) { return context.query ? JSON.stringify([context.query, T3Settings.get().liveBranches]) : null; }
 
   // GitHub briefly drops the branch picker or the PR header's branch links while
@@ -55,8 +62,7 @@
     const unavailable = (result?.environments || []).filter(environment => !environment.ok);
     const warnings = result?.lookupWarnings || [];
     // The toolbar count does not depend on finding a place for the panel.
-    if (result?.linksOnly) globalThis.T3Badge?.clear("pr", "branch");
-    else if (result) globalThis.T3Badge?.set(context.pr ? "pr" : "branch", threads.length, unavailable.length > 0 || warnings.length > 0 || !result.ok);
+    globalThis.T3Badge?.show(context.pr ? "pr" : "branch", threads.length, result);
     const anchor = context.branch ? document.querySelector("main") : document.querySelector("#partial-discussion-header")
       || document.querySelector(".gh-header")
       || document.querySelector('[data-testid="issue-header"]')
@@ -66,7 +72,7 @@
     const actions = context.pr && prActions(anchor, context.pr);
     let panel = document.getElementById(ID);
     if (panel?.dataset.key !== currentKey) { panel?.remove(); panel = null; }
-    if (!result || result.linksOnly || (result.ok && !allThreads.length && !unavailable.length && !warnings.length)) {
+    if (!result || (result.ok && !allThreads.length && !unavailable.length && !warnings.length)) {
       panel?.remove();
       return;
     }
@@ -86,7 +92,7 @@
       panel.setAttribute("aria-label", "T3 Code threads");
       panel.dataset.key = currentKey;
       if (actions) actions.append(panel);
-      else anchor.prepend(panel);
+      else { panel.className = "t3code-pr-card"; anchor.prepend(panel); }
     }
     signatures.set(panel, signature);
     panel.replaceChildren();
@@ -139,11 +145,7 @@
     if (query !== currentQuery) {
       currentKey = key;
       currentQuery = query;
-      generation++;
-      result = null;
-      inFlight = false;
-      removePanel();
-      globalThis.T3Badge?.clear("pr", "branch");
+      reset();
     }
     if (!key) return;
     render();
@@ -173,15 +175,6 @@
   }
 
   chrome.runtime.onMessage?.addListener((message, sender, sendResponse) => {
-    if (message?.type === "connectionsChanged" && sender.id === chrome.runtime.id && !sender.tab) {
-      generation++;
-      result = null;
-      inFlight = false;
-      removePanel();
-      globalThis.T3Badge?.clear("pr", "branch");
-      if (!document.hidden) void sync();
-      return false;
-    }
     if (message?.type !== "pageContext" || sender.id !== chrome.runtime.id
         || sender.url !== chrome.runtime.getURL("popup.html")) return false;
     void (inFlight && pendingLookup ? pendingLookup : sync(message.force === true)).then(() => {
@@ -196,7 +189,8 @@
   function schedule() {
     if (scheduled) return;
     scheduled = true;
-    setTimeout(() => { scheduled = false; void sync(); }, 100);
+    // Hidden tabs sync when shown, so a settings change does not query T3 from every open tab.
+    setTimeout(() => { scheduled = false; if (!document.hidden) void sync(); }, 100);
   }
 
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
@@ -206,5 +200,6 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void sync(); });
   window.addEventListener("focus", () => void sync());
   T3Settings.subscribe(() => { render(); void sync(); });
+  T3Settings.onConnectionsChanged(() => { reset(); if (!document.hidden) void sync(); });
   void sync();
 })();

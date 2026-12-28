@@ -2,15 +2,16 @@ importScripts("common.js", "api.js", "settings.js");
 
 const api = T3Api.create({ chrome, fetch, WebSocket });
 
-// Never send connection records to tabs. Only invalidate stale previews.
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local") return;
-  const message = changes.preferences ? { type: "preferencesChanged", preferences: changes.preferences.newValue }
-    : changes.t3Connections || changes.t3PreviewsPaused ? { type: "connectionsChanged" } : null;
-  if (!message) return;
+function broadcast(message) {
   void chrome.tabs.query({}).then(tabs => Promise.all(tabs.map(tab =>
     chrome.tabs.sendMessage(tab.id, message).catch(() => {})))).catch(() => {});
+}
+// Restricted local storage protects pairing tokens, so content scripts get
+// display preferences and change notices as messages, never connection records.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.preferences) broadcast({ type: "preferencesChanged", preferences: changes.preferences.newValue });
 });
+T3Settings.onConnectionsChanged(() => broadcast({ type: "connectionsChanged" }));
 
 // Settings (open_in_tab) and the thread browser run in tabs, so Chrome sets
 // sender.tab for them as well as for content scripts; it cannot tell them apart.
@@ -55,8 +56,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   let request;
-  if (message?.type === "status" && isExtensionPage(sender)) {
-    request = { type: "status" };
+  if (["status", "previewMode"].includes(message?.type) && isExtensionPage(sender)) {
+    request = { type: message.type };
   } else if (message?.type === "setPreviewsPaused" && isExtensionPage(sender, "options.html") && typeof message.paused === "boolean") {
     request = { type: "setPreviewsPaused", paused: message.paused };
   } else if (["getConfig", "saveConfig", "removeConnection"].includes(message?.type) && isExtensionPage(sender, "options.html")) {

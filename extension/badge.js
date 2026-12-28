@@ -10,5 +10,11 @@
   }
   // The PR panel and PR-list scripts share the toolbar badge. Each clears only its own kinds.
   function clear(...kinds) { if (kinds.includes(shown)) set("none"); }
-  root.T3Badge = { set, clear };
+  // Links-only results claim no matches, so they leave the toolbar icon plain.
+  function show(kind, count, result) {
+    if (!result) return;
+    if (result.linksOnly) clear(kind);
+    else set(kind, count, !result.ok || Boolean(result.lookupWarnings?.length) || (result.environments || []).some(environment => !environment.ok));
+  }
+  root.T3Badge = { show, clear };
 })(globalThis);

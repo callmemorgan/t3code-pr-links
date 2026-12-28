@@ -5,6 +5,7 @@ let busy = false;
 let editingId = null;
 let saved = [];
 let paused = false;
+const PAUSED_STATUS = "Previews are paused. Your connections are saved.";
 const pair = document.getElementById("pair");
 const pause = document.getElementById("pause");
 if (location.hash === "#pair") pair.open = true;
@@ -20,7 +21,7 @@ function updateMode() {
 document.getElementById("endpoint").addEventListener("input", updateMode);
 function updateControls() {
   updateMode();
-  for (const id of ["save", "test", "endpoint", "pairing-code", "name", "linked", "renew", "cancel-edit"]) document.getElementById(id).disabled = !loaded || busy;
+  for (const id of ["save", "endpoint", "pairing-code", "name", "linked", "renew", "cancel-edit"]) document.getElementById(id).disabled = !loaded || busy;
   document.querySelectorAll(".computer button").forEach(button => { button.disabled = busy; });
   pause.disabled = !loaded || busy || !saved.length;
   document.getElementById("test").disabled = pause.disabled || paused;
@@ -40,6 +41,15 @@ async function request(message) {
   if (!response?.ok) throw new Error(response?.error || "The connection could not be saved. Please try again.");
   return response;
 }
+// Lock the controls while an action runs, and show why it failed.
+async function runBusy(action) {
+  busy = true;
+  updateControls();
+  try { await action(); }
+  catch (error) { status.textContent = error.message; }
+  finally { busy = false; updateControls(); }
+}
+async function refreshConfig() { showConfig((await request({ type: "getConfig" })).config); }
 function showConfig(config) {
   saved = config.connections || [];
   paused = config.paused === true;
@@ -47,7 +57,6 @@ function showConfig(config) {
   pause.textContent = paused ? "Resume previews" : "Pause previews";
   document.getElementById("connections").replaceChildren();
   computerContainer.replaceChildren();
-  if (!saved.length) computerContainer.append(T3Ui.element(document, "p", "hint", "No connections yet. Enter a server address or MCP URL above."));
   for (const connection of saved) {
     const row = T3Ui.element(document, "article", "computer");
     row.append(T3Ui.element(document, "h3", "", connection.name));
@@ -71,17 +80,12 @@ function showConfig(config) {
     });
     const remove = T3Ui.element(document, "button", "", "Remove connection");
     remove.type = "button";
-    remove.addEventListener("click", async () => {
-      busy = true;
-      updateControls();
-      try {
-        await request({ type: "removeConnection", id: connection.id });
-        if (editingId === connection.id) resetForm();
-        showConfig((await request({ type: "getConfig" })).config);
-        status.textContent = "Connection removed from this extension. You can revoke its client in T3’s settings too.";
-      } catch (error) { status.textContent = error.message; }
-      finally { busy = false; updateControls(); }
-    });
+    remove.addEventListener("click", () => void runBusy(async () => {
+      await request({ type: "removeConnection", id: connection.id });
+      if (editingId === connection.id) resetForm();
+      await refreshConfig();
+      status.textContent = "Connection removed from this extension. You can revoke its client in T3’s settings too.";
+    }));
     actions.append(edit, remove);
     row.append(actions);
     computerContainer.append(row);
@@ -90,26 +94,20 @@ function showConfig(config) {
 async function loadConfig() {
   document.getElementById("reload-config").hidden = true;
   try {
-    showConfig((await request({ type: "getConfig" })).config);
+    await refreshConfig();
     loaded = true;
-    status.textContent = paused ? "Previews are paused. Your connections are saved." : "";
+    status.textContent = paused ? PAUSED_STATUS : "";
   } catch (error) { status.textContent = error.message; document.getElementById("reload-config").hidden = false; }
   updateControls();
 }
-pause.addEventListener("click", async () => {
-  if (!loaded || busy) return;
-  busy = true;
-  updateControls();
-  try {
-    await request({ type: "setPreviewsPaused", paused: !paused });
-    showConfig((await request({ type: "getConfig" })).config);
-    status.textContent = paused ? "Previews are paused. Your connections are saved." : "Previews are on.";
-  } catch (error) { status.textContent = error.message; }
-  finally { busy = false; updateControls(); }
-});
+pause.addEventListener("click", () => void runBusy(async () => {
+  await request({ type: "setPreviewsPaused", paused: !paused });
+  await refreshConfig();
+  status.textContent = paused ? PAUSED_STATUS : "Previews are on.";
+}));
 document.getElementById("reload-config").addEventListener("click", () => void loadConfig());
 document.getElementById("cancel-edit").addEventListener("click", resetForm);
-document.getElementById("settings-form").addEventListener("submit", async event => {
+document.getElementById("settings-form").addEventListener("submit", event => {
   event.preventDefault();
   if (!loaded || busy) return;
   let endpoint;
@@ -122,10 +120,8 @@ document.getElementById("settings-form").addEventListener("submit", async event 
     document.getElementById("pairing-code").focus();
     return;
   }
-  busy = true;
-  updateControls();
   status.textContent = "Connecting to T3 Code…";
-  try {
+  void runBusy(async () => {
     // Must happen in this user gesture; request only the selected transport permission.
     const allowed = await chrome.permissions.request(native ? { permissions: ["nativeMessaging"] } : { origins: [T3Api.permissionOrigin(endpoint)] });
     if (!allowed) throw new Error("Endpoint access was not granted. Click Connect to try again.");
@@ -133,12 +129,11 @@ document.getElementById("settings-form").addEventListener("submit", async event 
     const response = await request({ type: "saveConfig", config: { id: editingId, endpoint, pairingCode,
       ...(native ? { linked: document.getElementById("linked").checked, renew: document.getElementById("renew").checked } : {}), name: document.getElementById("name").value.trim() } });
     document.getElementById("pairing-code").value = "";
-    showConfig((await request({ type: "getConfig" })).config);
+    await refreshConfig();
     resetForm();
     pair.open = false;
     status.textContent = response.warning ? `Pairing saved. ${response.warning}` : paused ? "Connected. Resume previews to see matches." : "Connected. Thread previews are on.";
-  } catch (error) { status.textContent = error.message; }
-  finally { busy = false; updateControls(); }
+  });
 });
 document.getElementById("test").addEventListener("click", async () => {
   if (!loaded || busy) return;

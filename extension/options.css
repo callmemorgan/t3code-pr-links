@@ -7,11 +7,10 @@ main { max-width: 660px; }
 #pair summary { cursor: pointer; font-weight: 600; color: light-dark(#6633bc, #c4a7fa); }
 #status { margin-top: 12px; }
 #status:empty { display: none; }
-#test { background: transparent; border: 1px solid light-dark(#d5ccdf, #4a4054); color: inherit; }
 #test:disabled { cursor: default; }
 #settings-form > label:not(:first-child) { margin-top: 18px; }
 .computer { border: 1px solid light-dark(#ded5e8, #44394e); border-radius: 8px; padding: 18px; margin: 15px 0; }
-.computer button, #cancel-edit { background: transparent; border: 1px solid light-dark(#d5ccdf, #4a4054); color: inherit; }
+.computer button, #cancel-edit, #test { background: transparent; border: 1px solid light-dark(#d5ccdf, #4a4054); color: inherit; }
 .actions { margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; }
 .endpoint, .hint { overflow-wrap: anywhere; }
 #connections ul { padding-left: 20px; } #connections li { margin-top: 8px; overflow-wrap: anywhere; }

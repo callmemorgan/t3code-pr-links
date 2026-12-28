@@ -74,7 +74,6 @@ async function load() {
   const opener = document.getElementById("open-pr");
   opener.replaceChildren();
   if (query?.pr) opener.append(T3Ui.openPullRequest(document, query.pr));
-  document.getElementById("count").textContent = "";
   document.getElementById("coverage").textContent = "";
   if (!repository) {
     status.textContent = T3Pr.parsePullRequest(repositoryInput.value.trim()) && trimBranch(branchInput.value)
@@ -104,7 +103,6 @@ async function load() {
       status.textContent = query.pr ? `Open ${label} on your connected computers.`
         : result.paused ? "Resume previews in Settings to search by repository or branch."
         : "Pair a server in Settings to search by repository or branch, or paste a GitHub PR URL to open it directly.";
-      render();
       return;
     }
     status.textContent = result.ok ? `Threads for ${label}` : result.error || "Could not read T3 data.";

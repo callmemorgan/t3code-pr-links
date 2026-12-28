@@ -17,7 +17,7 @@ function popup(t, context, status = { ok: true, threadCount: 2 }) {
       async query() { return [{ id: 42 }]; },
       async sendMessage(id, message) { requests.push({ id, message }); if (!context) throw new Error("No content script"); return context; },
     },
-    runtime: { getURL: p => `chrome-extension://test-id/${p}`, async sendMessage(message) { requests.push(message); return status; } },
+    runtime: { getURL: p => `chrome-extension://test-id/${p}`, async sendMessage(message) { requests.push(message); return message.type === "previewMode" && !status.linksOnly ? { ok: true } : status; } },
   };
   for (const file of ["common.js", "ui.js", "settings.js", "popup.js"]) dom.window.eval(fs.readFileSync(path.join(extension, file), "utf8"));
   return { dom, requests };
@@ -49,7 +49,7 @@ test("unpaired popup offers one desktop action with no false connection or empty
   const document = dom.window.document;
   assert.equal(document.getElementById("connection").dataset.state, "ready");
   assert.equal(document.querySelector("#open-pr a").href, "t3code://new?pr=owner%2Frepo%2F42");
-  for (const id of ["empty", "preview-options", "browse", "context-branch"]) assert.equal(document.getElementById(id).hidden, true);
+  for (const id of ["preview-options", "context-previews"]) assert.equal(document.getElementById(id).hidden, true);
   assert.equal(document.getElementById("connect-link").href, "chrome-extension://test-id/options.html#pair");
   assert.equal(requests.length, 1);
 });
@@ -87,6 +87,16 @@ test("on other sites popup shows connection diagnostics without requesting page 
   assert.equal(dom.window.document.getElementById("context").hidden, true);
   assert.equal(dom.window.document.getElementById("status").textContent, "Connected to T3 Code");
   assert.equal(requests.at(-1).type, "status");
+});
+
+test("popup shows a repository page while a slow server is still being checked", async t => {
+  const { dom } = popup(t, { repository: "owner/repo" }, new Promise(() => {}));
+  await tick();
+  const document = dom.window.document;
+  assert.equal(document.getElementById("context").hidden, false);
+  assert.equal(document.getElementById("context-title").textContent, "owner/repo");
+  assert.equal(document.getElementById("browse").href, "chrome-extension://test-id/threads.html?repository=owner%2Frepo");
+  assert.equal(document.getElementById("status").textContent, "Checking this tab…");
 });
 
 test("popup groups current-list threads by PR using the shared batch context", async t => {

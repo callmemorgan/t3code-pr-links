@@ -14,7 +14,6 @@ async function currentPage(force) {
 const installedVersion = chrome.runtime.getManifest?.().version;
 if (installedVersion) document.getElementById("version").textContent = `v${installedVersion}`;
 document.getElementById("settings-link").href = chrome.runtime.getURL("options.html");
-document.getElementById("connect-link").href = chrome.runtime.getURL("options.html");
 const threadsUrl = chrome.runtime.getURL("threads.html");
 function threadsPage(query = {}) {
   const search = Object.entries(query).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&");
@@ -25,6 +24,7 @@ document.getElementById("lookup-link").href = threadsPage();
 // Returns the status-line count: PRs with shown threads on lists, otherwise shown threads.
 function showContext(context, linksOnly) {
   document.getElementById("context").hidden = !context || (linksOnly && !context.pr);
+  document.getElementById("context-previews").hidden = linksOnly;
   const container = document.getElementById("threads");
   container.replaceChildren();
   const opener = document.getElementById("open-pr");
@@ -39,7 +39,7 @@ function showContext(context, linksOnly) {
   title.rel = "noopener";
   // Offer any known source branch, even when the lookup found no branch match.
   const branch = context.branch || context.head;
-  document.getElementById("context-branch").hidden = !branch || linksOnly;
+  document.getElementById("context-branch").hidden = !branch;
   if (branch) {
     const link = document.getElementById("context-branch-link");
     link.textContent = `${branch.repository !== repository ? `${branch.repository} · ` : ""}${branch.branch}`;
@@ -47,7 +47,6 @@ function showContext(context, linksOnly) {
     link.title = `Find T3 threads for branch ${branch.branch} in ${branch.repository}`;
   }
   document.getElementById("browse").href = threadsPage(repository ? { repository } : {});
-  document.getElementById("browse").hidden = linksOnly;
   const allThreads = context.list ? (context.pullRequests || []).flatMap(pr => pr.threads) : context.result?.threads || [];
   let shown = 0;
   if (context.list) {
@@ -74,7 +73,7 @@ function showContext(context, linksOnly) {
     }
   }
   if (context.pr) opener.append(T3Ui.openPullRequest(document, context.pr));
-  document.getElementById("empty").hidden = linksOnly || shown > 0 || !context.result?.ok;
+  document.getElementById("empty").hidden = shown > 0 || !context.result?.ok;
   document.getElementById("empty").textContent = allThreads.length && !shown
     ? "Matching threads are hidden by your display filters." : "No matching T3 threads on the computers checked.";
   return shown;
@@ -95,10 +94,13 @@ async function check(force = false) {
   try {
     await T3Settings.ready;
     const context = await currentPage(force);
-    const response = context?.result || await chrome.runtime.sendMessage({ type: "status" });
+    // Show the page before the status check, which can wait on unreachable servers.
+    const mode = context?.result || await chrome.runtime.sendMessage({ type: "previewMode" });
     if (requestGeneration !== generation) return;
-    const linksOnly = response?.linksOnly === true;
+    const linksOnly = mode?.linksOnly === true;
     const shown = showContext(context, linksOnly);
+    const response = context?.result || linksOnly ? mode : await chrome.runtime.sendMessage({ type: "status" });
+    if (requestGeneration !== generation) return;
     const connect = document.getElementById("connect-link");
     connect.hidden = !linksOnly && response?.ok === true;
     connect.textContent = response?.paused ? "Manage paused previews →" : linksOnly ? "Set up optional thread previews →" : "Check preview connections →";

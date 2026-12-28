@@ -25,21 +25,23 @@
     for (const listener of listeners) listener(values);
   }
 
+  function notifyConnections() { for (const listener of connectionListeners) listener(); }
+
   const storage = root.chrome?.storage;
   const contentScript = root.location?.protocol === "https:";
   const ready = contentScript ? root.chrome.runtime.sendMessage({ type: "getPreferences" }).then(data => {
     if (data?.ok) apply(data.preferences);
   }).catch(() => {}) : storage?.local ? storage.local.get("preferences").then(data => apply(data.preferences)).catch(() => {}) : Promise.resolve();
   if (contentScript) root.chrome.runtime.onMessage?.addListener((message, sender) => {
-    if (sender.id === root.chrome.runtime.id && !sender.tab && message?.type === "preferencesChanged") apply(message.preferences);
+    if (sender.id !== root.chrome.runtime.id || sender.tab) return;
+    if (message?.type === "preferencesChanged") apply(message.preferences);
+    else if (message?.type === "connectionsChanged") notifyConnections();
   });
   storage?.onChanged?.addListener((changes, area) => {
     if (area === "local" && changes.preferences) apply(changes.preferences.newValue);
-    // Extension pages stay open across edits in Settings. tabs.sendMessage
-    // only reaches content scripts, so these pages observe storage directly.
-    if (!contentScript && area === "local" && (changes.t3Connections || changes.t3PreviewsPaused)) {
-      for (const listener of connectionListeners) listener();
-    }
+    // The background and extension pages observe storage directly. Content
+    // scripts cannot read it, so the background messages them instead.
+    if (!contentScript && area === "local" && (changes.t3Connections || changes.t3PreviewsPaused)) notifyConnections();
   });
 
   // Send and merge only the changed keys, so a context holding stale values
