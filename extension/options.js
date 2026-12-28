@@ -151,4 +151,15 @@ document.getElementById("test").addEventListener("click", async () => {
   } catch { status.textContent = "The T3 endpoints could not be reached. Keep T3 running and check the saved URIs."; }
   finally { busy = false; updateControls(); }
 });
+T3Settings.onConnectionsChanged(() => {
+  if (!loaded) return;
+  void request({ type: "getConfig" }).then(response => {
+    const nextPaused = response.config.paused === true;
+    if (nextPaused === paused) return;
+    paused = nextPaused;
+    pause.textContent = paused ? "Resume previews" : "Pause previews";
+    updateControls();
+    if (!busy) status.textContent = paused ? PAUSED_STATUS : "Previews are on.";
+  }).catch(() => {});
+});
 void loadConfig();

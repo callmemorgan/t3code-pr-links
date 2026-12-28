@@ -201,7 +201,7 @@ test("connection errors remain visible even without matching threads", async t =
   assert.equal(dom.window.document.querySelector(".t3code-pr-open").href, "t3code://new?pr=owner%2Frepo%2F42");
 });
 
-test("popup context waits for an existing lookup and rejects non-popup senders", async t => {
+test("popup context responds before an existing preview lookup finishes", async t => {
   let handler;
   let resolve;
   let calls = 0;
@@ -211,14 +211,14 @@ test("popup context waits for an existing lookup and rejects non-popup senders",
   });
   await tick();
   assert.equal(handler({ type: "pageContext" }, { id: "test-id", url: "https://github.com" }, () => {}), false);
-  const reply = new Promise(done => {
-    assert.equal(handler({ type: "pageContext", force: true }, { id: "test-id", url: "chrome-extension://test-id/popup.html" }, done), true);
-  });
-  resolve(response);
-  const context = await reply;
+  let context;
+  assert.equal(handler({ type: "pageContext", force: true }, { id: "test-id", url: "chrome-extension://test-id/popup.html" }, value => { context = value; }), false);
+  await tick();
   assert.equal(context.pr.number, 42);
-  assert.equal(context.result.threads[0].id, "thread-1");
+  assert.equal(context.result, null);
   assert.equal(calls, 1);
+  resolve(response);
+  await tick();
 });
 
 test("drops stale responses after GitHub navigates to a different PR", async t => {

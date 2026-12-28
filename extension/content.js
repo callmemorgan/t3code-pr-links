@@ -177,13 +177,14 @@
   chrome.runtime.onMessage?.addListener((message, sender, sendResponse) => {
     if (message?.type !== "pageContext" || sender.id !== chrome.runtime.id
         || sender.url !== chrome.runtime.getURL("popup.html")) return false;
-    void (inFlight && pendingLookup ? pendingLookup : sync(message.force === true)).then(() => {
-      const context = pageContext();
-      sendResponse({ pr: context.pr, head: context.head, branch: context.branch,
-        repository: context.repository,
-        result: queryFor(context) === currentQuery ? result : null, lastChecked });
-    });
-    return true;
+    const context = pageContext();
+    sendResponse({ pr: context.pr, head: context.head, branch: context.branch,
+      repository: context.repository,
+      result: queryFor(context) === currentQuery ? result : null, lastChecked });
+    // The popup gets its desktop action immediately. Optional preview data can
+    // continue loading after the response returns.
+    void (inFlight && pendingLookup ? pendingLookup : sync(message.force === true)).catch(() => {});
+    return false;
   });
 
   function schedule() {

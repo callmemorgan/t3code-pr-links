@@ -6,11 +6,11 @@ const { JSDOM } = require("jsdom");
 const extension = path.join(__dirname, "../extension");
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const connection = { id: "local", name: "My T3", endpoint: "http://localhost:3773", environmentId: "env", expiresAt: "2026-11-01T00:00:00Z" };
-function options(t, sendMessage, permissionsRequest = async () => true) {
+function options(t, sendMessage, permissionsRequest = async () => true, storage) {
   const dom = new JSDOM(fs.readFileSync(path.join(extension, "options.html"), "utf8"), { url: "chrome-extension://test-id/options.html", runScripts: "outside-only" });
   t.after(() => dom.window.close());
-  dom.window.chrome = { runtime: { sendMessage }, permissions: { request: permissionsRequest } };
-  for (const file of ["common.js", "ui.js", "api.js", "options.js"]) dom.window.eval(fs.readFileSync(path.join(extension, file), "utf8"));
+  dom.window.chrome = { runtime: { sendMessage }, permissions: { request: permissionsRequest }, ...(storage ? { storage } : {}) };
+  for (const file of ["common.js", "ui.js", "api.js", "settings.js", "options.js"]) dom.window.eval(fs.readFileSync(path.join(extension, file), "utf8"));
   return dom;
 }
 function submit(dom) { dom.window.document.getElementById("settings-form").dispatchEvent(new dom.window.Event("submit", { cancelable: true })); }
@@ -50,6 +50,29 @@ test("existing users can pause and resume all previews without deleting or re-pa
   assert.equal(pause.textContent, "Pause previews");
   assert.equal(document.getElementById("test").disabled, false);
   assert.deepEqual(calls, ["getConfig", "setPreviewsPaused", "getConfig", "setPreviewsPaused", "getConfig"]);
+});
+
+test("pause controls follow a change from another settings tab without replacing form fields", async t => {
+  let onChanged;
+  let paused = false;
+  const storage = {
+    local: { async get() { return {}; }, async set() {} },
+    onChanged: { addListener(listener) { onChanged = listener; } },
+  };
+  const dom = options(t, async message => {
+    if (message.type === "getConfig") return { ok: true, config: { paused, connections: [connection] } };
+    return { ok: true };
+  }, async () => true, storage);
+  await tick();
+  const document = dom.window.document;
+  const endpoint = document.getElementById("endpoint");
+  endpoint.value = "http://localhost:7940";
+  paused = true;
+  onChanged({ t3PreviewsPaused: { newValue: true } }, "local");
+  await tick();
+  assert.equal(document.getElementById("pause").textContent, "Resume previews");
+  assert.equal(document.getElementById("test").disabled, true);
+  assert.equal(endpoint.value, "http://localhost:7940");
 });
 
 test("optional setup requests only the selected endpoint and clears the pairing code on success", async t => {
