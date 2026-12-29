@@ -159,6 +159,63 @@ test("renders in GitHub's React PR header and ignores dialog headings and sticky
   assert.equal(panel.closest("dialog"), null);
 });
 
+const preview = '<div id="preview"><button aria-label="Preview: Overview preview options">Preview</button></div>';
+const code = '<div id="code"><button aria-label="Code"></button><button>Unsubscribe</button></div>';
+const reactHeader = buttons => `<main><div><div data-component="PageHeader" data-has-nav>
+  <h1 data-component="PH_Title">PR title</h1><div data-component="PH_Actions">${buttons}</div><nav></nav></div></div></main>`;
+
+test("puts the PR action in GitHub's header button group and thread previews below the header", async t => {
+  for (const [buttons, previous, next] of [
+    [preview + code, "preview", "code"], [code, undefined, "code"], [code + preview, undefined, "code"],
+    [`${preview}<div id="other"></div>`, "preview", "other"], [preview, "preview", undefined],
+  ]) {
+    const dom = fixture(t, async () => response, reactHeader(buttons));
+    await tick();
+    const { document } = dom.window;
+    const actions = document.getElementById("t3code-pr-actions");
+    assert.equal(actions.parentElement.dataset.component, "PH_Actions");
+    assert.equal(actions.previousElementSibling?.id, previous);
+    assert.equal(actions.nextElementSibling?.id, next);
+    const panel = document.getElementById("t3code-pr-links");
+    assert.ok(panel.previousElementSibling.hasAttribute("data-has-nav"));
+    // Rendering again must not touch the DOM, or the observer would loop.
+    let mutations = 0;
+    new dom.window.MutationObserver(records => { mutations += records.length; }).observe(document, { childList: true, subtree: true });
+    dom.window.dispatchEvent(new dom.window.Event("focus"));
+    await tick();
+    assert.equal(mutations, 0);
+  }
+});
+
+test("the PR action and previews follow GitHub's header as it re-renders", async t => {
+  let calls = 0;
+  const dom = fixture(t, async () => { calls++; return response; }, '<main><div class="gh-header">PR title</div></main>');
+  const { document } = dom.window;
+  const settle = () => new Promise(resolve => setTimeout(resolve, 150));
+  await tick();
+  const actions = () => document.getElementById("t3code-pr-actions");
+  const panel = () => document.getElementById("t3code-pr-links");
+  assert.equal(panel().parentElement, actions());
+  document.querySelector("main").innerHTML = reactHeader(code);
+  await settle();
+  assert.equal(actions().nextElementSibling.id, "code");
+  assert.ok(panel().previousElementSibling.hasAttribute("data-has-nav"));
+  // Moving to the Conversation tab mounts Preview directly before the Code group.
+  document.getElementById("code").insertAdjacentHTML("beforebegin", preview);
+  await settle();
+  assert.equal(actions().previousElementSibling.id, "preview");
+  // An empty group is hidden, as on signed-out pages: fall back to the row below, with the same panel inside it.
+  const before = panel();
+  document.querySelector('[data-component="PH_Actions"]').replaceChildren();
+  await settle();
+  assert.ok(actions().previousElementSibling.hasAttribute("data-has-nav"));
+  assert.ok(!actions().classList.contains("t3code-pr-in-header"));
+  assert.equal(panel(), before);
+  assert.equal(panel().parentElement, actions());
+  assert.equal(document.querySelectorAll(".t3code-pr-open").length, 1);
+  assert.equal(calls, 1);
+});
+
 test("supports a PageHeader without a navigation marker", async t => {
   const dom = fixture(t, async () => response, '<main><div data-component="PageHeader"><h1 data-component="PH_Title">PR title</h1></div></main>');
   await tick();
