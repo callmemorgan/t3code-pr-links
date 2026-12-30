@@ -19,6 +19,20 @@
     document.getElementById(ID)?.remove();
     document.getElementById(ACTIONS)?.remove();
   }
+  // GitHub's React header groups its buttons. Sit just before the Code group, which
+  // follows Preview when there is one: Preview only appears on some tabs, and narrow
+  // layouts put it after Code.
+  function headerSlot(anchor) {
+    const group = anchor.querySelector('[data-component="PH_Actions"]');
+    if (!group) return null;
+    const child = selector => [...group.children].find(node => node.id !== ACTIONS && (node.matches(selector) || node.querySelector(selector)));
+    const code = child('button[aria-label="Code"]');
+    const preview = child('button[aria-label^="Preview:"]');
+    // Signed-out pages render the group empty and hidden.
+    if (!code && !preview) return null;
+    const before = code || preview.nextElementSibling;
+    return { group, before };
+  }
   // Keep the click target in place as optional previews load or filters change.
   function prActions(anchor, pr) {
     let actions = document.getElementById(ACTIONS);
@@ -29,8 +43,24 @@
       actions.dataset.key = pr.key;
       actions.append(T3Ui.openPullRequest(document, pr));
     }
-    if (actions.previousElementSibling !== anchor) anchor.insertAdjacentElement("afterend", actions);
+    const slot = headerSlot(anchor);
+    actions.classList.toggle("t3code-pr-in-header", Boolean(slot));
+    if (!slot) {
+      if (actions.previousElementSibling !== anchor) anchor.insertAdjacentElement("afterend", actions);
+    } else if (slot.before !== actions && (actions.parentElement !== slot.group || actions.nextElementSibling !== slot.before)) {
+      slot.group.insertBefore(actions, slot.before);
+    }
     return actions;
+  }
+  // Thread previews are too wide for the header's button group, so they go below it.
+  function placePanel(panel, anchor, actions) {
+    const inHeader = Boolean(actions?.classList.contains("t3code-pr-in-header"));
+    panel.classList.toggle("t3code-pr-below-header", inHeader);
+    if (inHeader) {
+      if (panel.previousElementSibling !== anchor) anchor.insertAdjacentElement("afterend", panel);
+    } else if (actions) {
+      if (panel.parentElement !== actions) actions.append(panel);
+    } else if (!panel.isConnected) anchor.prepend(panel);
   }
   function reset() {
     generation++;
@@ -76,12 +106,15 @@
       panel?.remove();
       return;
     }
+    if (panel) placePanel(panel, anchor, actions);
     const signature = JSON.stringify([threads, hiddenCount, unavailable, warnings, result.error]);
     if (signatures.get(panel) === signature) {
       const refresh = panel.querySelector('[data-action="refresh"]');
       if (refresh) {
         refresh.disabled = inFlight;
-        refresh.textContent = inFlight ? "Checking…" : "Refresh";
+        // Setting the same text again still counts as a mutation, which would re-render forever.
+        const label = inFlight ? "Checking…" : "Refresh";
+        if (refresh.textContent !== label) refresh.textContent = label;
         refresh.title = lastChecked ? `Last checked ${new Date(lastChecked).toLocaleTimeString()}` : "Check all configured computers again";
       }
       return;
@@ -91,8 +124,8 @@
       panel.id = ID;
       panel.setAttribute("aria-label", "T3 Code threads");
       panel.dataset.key = currentKey;
-      if (actions) actions.append(panel);
-      else { panel.className = "t3code-pr-card"; anchor.prepend(panel); }
+      if (!actions) panel.className = "t3code-pr-card";
+      placePanel(panel, anchor, actions);
     }
     signatures.set(panel, signature);
     panel.replaceChildren();
