@@ -1,3 +1,5 @@
+<img src="extension/icons/logo.svg" width="72" alt="">
+
 # T3Code PR Links
 
 Open a GitHub pull request in the T3 Code desktop app with one click. T3 looks for a linked thread on the computers you've already connected in the app. Chrome needs no T3 credentials for this.

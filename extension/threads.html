@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T3 repository threads</title><link rel="stylesheet" href="threads.css"></head>
 <body>
   <main>
-    <header><span class="mark">T3</span><div><h1 id="page-title">Find threads</h1><p>Open a PR in T3 Code or search your paired computers.</p></div></header>
+    <header><img class="mark" src="icons/logo.svg" alt=""><div><h1 id="page-title">Find threads</h1><p>Open a PR in T3 Code or search your paired computers.</p></div></header>
     <form id="lookup"><label for="repository">GitHub repository or pull request</label><div class="query"><input id="repository" placeholder="owner/repository or a GitHub PR URL" required maxlength="200"><button id="load" type="submit">Find threads</button></div>
       <details id="branch-lookup"><summary>Look up a specific branch</summary><label for="branch">Branch</label><input id="branch" placeholder="feature/my-work" maxlength="1024" aria-describedby="branch-hint"><p id="branch-hint" class="hint">Enter a repository above and the exact branch name here. Leave this blank to find all repository threads. For forked work, use the fork’s repository.</p></details>
     </form>

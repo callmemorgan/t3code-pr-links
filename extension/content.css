@@ -1,7 +1,7 @@
 #t3code-pr-actions { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: flex-start; margin: 12px 0; }
 #t3code-pr-actions.t3code-pr-in-header { flex: 0 0 auto; margin: 0; }
 #t3code-pr-actions.t3code-pr-in-header .t3code-pr-open { box-sizing: border-box; height: 32px; font-size: 14px; font-weight: 500; white-space: nowrap; }
-/* Phones only have room for the T3 mark. The link keeps its accessible name. */
+/* Phones only have room for the logo. The link keeps its accessible name. */
 @media (max-width: 543px) {
   #t3code-pr-actions.t3code-pr-in-header .t3code-pr-open { gap: 0; font-size: 0; }
 }
@@ -19,13 +19,12 @@
   font: 600 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 #t3code-pr-actions .t3code-pr-open::before {
-  content: "T3";
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: #6838d9;
-  color: white;
-  font-size: 11px;
-  letter-spacing: -.5px;
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  /* assets/logo-16.svg, inlined so GitHub pages need no access to extension files. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238457f0'/%3E%3Cstop offset='1' stop-color='%235526c4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='16' height='16' rx='3.5' fill='url(%23g)'/%3E%3Cg fill='%23fff'%3E%3Cpath d='M4 4H12V6H9V11H7V6H4Z'/%3E%3Ccircle cx='4' cy='5' r='2'/%3E%3Ccircle cx='12' cy='5' r='2'/%3E%3Ccircle cx='8' cy='12' r='2'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
 }
 #t3code-pr-actions .t3code-pr-open:hover { background: var(--bgColor-neutral-muted, #eaeef2); text-decoration: none; }
 #t3code-pr-actions #t3code-pr-links { flex: 1 1 320px; min-width: 0; }
@@ -46,13 +45,10 @@
 }
 #t3code-pr-links .t3code-pr-mark {
   flex: 0 0 auto;
-  font-weight: 800;
-  font-size: 15px;
-  letter-spacing: -1px;
-  border-radius: 6px;
-  padding: 5px 8px;
-  color: #fff;
-  background: #6838d9;
+  width: 32px;
+  height: 32px;
+  /* extension/icons/logo.svg */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238457f0'/%3E%3Cstop offset='1' stop-color='%235526c4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='128' height='128' rx='29' fill='url(%23g)'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='12'%3E%3Cpath d='M43 42H85M64 42V79'/%3E%3Ccircle cx='31' cy='42' r='12'/%3E%3Ccircle cx='97' cy='42' r='12'/%3E%3Ccircle cx='64' cy='91' r='12'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
 }
 #t3code-pr-links .t3code-pr-body { flex: 1; min-width: 0; padding-top: 4px; }
 #t3code-pr-links .t3code-pr-thread-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

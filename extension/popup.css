@@ -3,7 +3,7 @@
 [hidden] { display: none !important; }
 body { width: 360px; padding: 16px; margin: 0; background: light-dark(#fff, #19171d); color: light-dark(#27242c, #f0edf4); font-size: 12px; line-height: 1.5; }
 header { display: flex; align-items: center; gap: 9px; margin-bottom: 16px; }
-.mark { display: grid; place-items: center; width: 28px; height: 28px; background: #6838d9; color: #fff; font-size: 13px; font-weight: 800; border-radius: 7px; letter-spacing: -.5px; }
+.mark { width: 28px; height: 28px; }
 h1 { font-size: 14px; font-weight: 650; margin: 0; }
 #version { margin-left: auto; font-size: 10px; color: light-dark(#77717f, #a199aa); }
 a { text-decoration: none; color: light-dark(#6538bf, #c5a9fa); }
