@@ -129,7 +129,7 @@
     }
     signatures.set(panel, signature);
     panel.replaceChildren();
-    if (context.branch) panel.append(T3Ui.element(document, "span", "t3code-pr-mark", "T3"));
+    if (context.branch) panel.append(T3Ui.element(document, "span", "t3code-pr-mark"));
     const body = T3Ui.element(document, "div", "t3code-pr-body");
     const links = T3Ui.element(document, "div", "t3code-pr-thread-list");
     for (const thread of threads) {
